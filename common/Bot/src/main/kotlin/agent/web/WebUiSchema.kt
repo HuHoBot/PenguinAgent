@@ -56,7 +56,6 @@ object WebUiSchema {
             FieldSpec("chat-log.max-length", "单条最大字符", "number", "超出部分在图片中省略"),
             FieldSpec("chat-log.keep", "内存保留条数", "number", "30-5000"),
             FieldSpec("chat-log.cooldown-seconds", "查询冷却秒数", "number", "同一群两次查询的最短间隔"),
-            FieldSpec("online-list.skin.offline-default-skins", "离线模式只用内置皮肤", "boolean", "默认开启：离线服不请求皮肤站；安装皮肤插件后仍显示其皮肤"),
             FieldSpec("message.send-policy", "消息发送策略", "select", "auto 优先被动回复，额度耗尽才主动；active 始终主动", options = listOf("auto", "active")),
             FieldSpec("message.passive-reply.enhanced-groups", "已确认50次额度的群", "list", "仅填机器人开发者在群内为群主/管理员的群OpenID；不是机器人账号的角色。未列出为5次，平台最终核验。")
         )
@@ -87,7 +86,6 @@ object WebUiSchema {
         description = "与本服务器身份相关的设置。服务器名称会出现在进服、退服、死亡等播报里；WebUI 端口与管理密码只在本机生效，修改后需重启。",
         fields = listOf(
             FieldSpec("serverName", "服务器名称", "text", "查在线图片和游戏提示中的名称，支持 MiniMessage、§ 与 & 颜色码"),
-            FieldSpec("online-list.title", "查在线标题", "text", "在线图片顶部标题，支持 MiniMessage、§ 与 & 颜色码"),
             FieldSpec("webui-port", "WebUI 端口", "number", "WebUI 管理界面端口，修改后需重启生效"),
             FieldSpec("command-sender", "命令执行器", "select", "Hybrid=混合控制台；其他=模拟控制台", options = listOf("Hybrid", "Console"))
         )
@@ -117,7 +115,8 @@ object WebUiSchema {
             FieldSpec("player-events.quit.enabled", "退服通知", "boolean", "玩家退服时在群内发送通知"),
             FieldSpec("player-events.quit.format", "退服格式", "text", "占位符：{name}", placeholder = "[游戏] {name} 离开了服务器"),
             FieldSpec("player-events.death.enabled", "死亡播报", "boolean", "玩家死亡时在群内播报死亡描述"),
-            FieldSpec("player-events.death.format", "死亡播报格式", "text", "占位符：{name}、{message}（中文死亡描述）", placeholder = "[游戏] {name} {message}")
+            FieldSpec("player-events.death.format", "死亡播报格式", "text", "占位符：{name}、{message}（中文死亡描述）", placeholder = "[游戏] {name} {message}"),
+            FieldSpec("player-events.death.use-plugin-message", "使用其它死亡信息插件文本", "boolean", "关闭时用内置的中文死亡描述；开启后读取其它死亡信息插件的原文")
         )
     )
 
@@ -135,7 +134,10 @@ object WebUiSchema {
             FieldSpec("server-notify.restart.message", "重启消息", "text", "可用占位符：{server}、{platform}", placeholder = "服务器已重启完成"),
             FieldSpec("server-notify.crash.enabled", "意外关闭通知", "boolean", "上次运行未正常关闭时，下次启动并连上 QQ 后发送"),
             FieldSpec("server-notify.crash.message", "意外关闭消息", "text", "可用占位符：{server}、{platform}", placeholder = "服务器意外关闭（崩溃或被强制结束），请管理员检查控制台"),
-            FieldSpec("server-notify.restart-window", "重启判定窗口（秒）", "number", "上次正常关闭后多少秒内重新启动算作重启，建议 120-300")
+            FieldSpec("server-notify.restart-window", "重启判定窗口（秒）", "number", "上次正常关闭后多少秒内重新启动算作重启，建议 120-300"),
+            FieldSpec("server-notify.performance.enabled", "性能异常预警", "boolean", "持续低 TPS 或高内存占用时发预警，恢复后再通知"),
+            FieldSpec("server-notify.performance.tps-threshold", "TPS 阈值", "number", "连续低于此值时判定为性能异常"),
+            FieldSpec("server-notify.performance.memory-threshold", "内存阈值", "number", "已用堆内存占最大堆的比例，0–1，如 0.9")
         )
     )
 
@@ -210,7 +212,10 @@ object WebUiSchema {
             FieldSpec("audit.model", "审核模型", "text", "审核使用的模型名", placeholder = "gpt-4o-mini"),
             FieldSpec("moderation.sensitive-words.ai-review", "AI 二次审核", "boolean", "先用本地词表，再让审核模型判断；网络失败不单独拦截"),
             FieldSpec("moderation.sensitive-words.auto-recall", "违规消息自动撤回", "boolean", "尝试撤回违规入站消息；需群管理权限且受平台两分钟时限限制"),
-            FieldSpec("moderation.sensitive-words.allow-none", "完全无内置词表", "boolean", "默认关闭；打开后仅使用自定义词表，不能绕过平台审核或权限，风险由服主承担")
+            FieldSpec("moderation.sensitive-words.allow-none", "完全无内置词表", "boolean", "默认关闭；打开后仅使用自定义词表，不能绕过平台审核或权限，风险由服主承担"),
+            FieldSpec("moderation.sensitive-words.notify-user", "命中后提示用户", "boolean", "默认关闭=只静默撤回；开启后撤回并 @ 提醒触发者"),
+            FieldSpec("moderation.blacklist", "QQ 成员黑名单", "list", "黑名单成员的 QQ OpenID（每行一个）；这是群成员黑名单，不是违禁词表"),
+            FieldSpec("moderation.block-messages", "忽略黑名单消息", "boolean", "直接忽略黑名单用户的消息，不转发也不触发命令")
         )
     )
 
@@ -240,7 +245,9 @@ object WebUiSchema {
         FieldSpec("agent.context.compress.target", "压缩目标 token", "number", "上下文压缩后的目标 token 数，兼作压缩结果的校验上限"),
         FieldSpec("agent.context.compress.keep", "压缩保留条数", "number", "压缩时原样保留的最近消息条数"),
         FieldSpec("agent.context.compress.prompt", "压缩提示词", "textarea", "支持 {target} 占位符，留空则使用代码内置默认值"),
-        FieldSpec("agent.context.truncate.drop", "默认删除条数", "number", "/删除信息 未指定条数时默认删除的条数")
+        FieldSpec("agent.context.truncate.drop", "默认删除条数", "number", "/删除信息 未指定条数时默认删除的条数"),
+        FieldSpec("agent.memory.enabled", "长期记忆", "boolean", "AI 可把重要信息存入记忆文件，下次会话仍记得；按群隔离，纯 YAML 文件"),
+        FieldSpec("agent.memory.max-items", "每群记忆上限", "number", "10–2000，超过后丢弃最旧的记忆")
         )
     )
 
@@ -281,7 +288,11 @@ object WebUiSchema {
             FieldSpec("binding.require-game-verification", "游戏内验证", "boolean", "绑定时是否需要游戏内 /qqbind 验证；关闭时直接绑定无需游戏内操作。强制绑定下被踢出的玩家用验证码直接绑定，但免验证玩家主动绑定时仍由本项决定"),
             FieldSpec("binding.force-bind", "强制绑定", "boolean", "未绑定的玩家进服务器会被踢出并拿到 5 位验证码，必须先在 QQ 群执行 /绑定 <验证码> 才能进入。若要开启，请勿再叠加白名单插件或 Minecraft 自带白名单"),
             FieldSpec("binding.force-bind-groups", "强制绑定 QQ 群号", "list", "强制绑定提示里展示的 QQ 群号，可填多个；留空则不提示具体群号"),
-            FieldSpec("binding.verify-exempt", "免验证名单", "list", "这些玩家无需 QQ 绑定即可进入服务器，适用于受限于设备或环境无法使用 QQ 的人员，由管理员人工审查后添加（也可在 QQ 群用 /添加免验证 <玩家名>）")
+            FieldSpec("binding.verify-exempt", "免验证名单", "list", "这些玩家无需 QQ 绑定即可进入服务器，适用于受限于设备或环境无法使用 QQ 的人员，由管理员人工审查后添加（也可在 QQ 群用 /添加免验证 <玩家名>）"),
+            FieldSpec("binding.member-check.enabled", "退群检查", "boolean", "定期检查绑定成员是否已退出配置群，退群后自动解绑"),
+            FieldSpec("binding.member-check.interval-minutes", "检查间隔（分钟）", "number", "退群检查的轮询间隔"),
+            FieldSpec("binding.member-check.notify-group", "退群通知", "boolean", "检测到成员退群时在群里通知"),
+            FieldSpec("binding.card.enabled", "我的绑定卡片", "boolean", "群友发送「我的绑定」时返回头像+角色列表+在线状态的图片")
         )
     )
 
@@ -294,10 +305,178 @@ object WebUiSchema {
         )
     )
 
+    private val ONLINE_LIST_SECTION = SectionSpec(
+        key = "online-list",
+        title = "查在线图片",
+        description = "查在线图片的布局、皮肤来源与名称样式。皮肤来源按顺序尝试，全部失败时用内置默认头像；离线服默认不外请求皮肤站。",
+        fields = listOf(
+            FieldSpec("online-list.enabled", "启用查在线", "boolean", "关闭后 /查在线 不再生成图片"),
+            FieldSpec("online-list.title", "图片标题", "text", "支持 MiniMessage、§ 与 & 颜色码"),
+            FieldSpec("online-list.page-size", "每页人数", "number", "超过时自动分页"),
+            FieldSpec("online-list.max-render-players", "单图最多绘制人数", "number", "超出名单以文字补充"),
+            FieldSpec("online-list.columns", "玩家列数", "number", "常用 1/2/3 列"),
+            FieldSpec("online-list.cooldown-seconds", "查询冷却秒数", "number", "同一群两次查询的最短间隔"),
+            FieldSpec("online-list.image-max-bytes", "单图最大字节", "number", "超过后自动压缩，默认 20971520"),
+            FieldSpec("online-list.address", "连接地址", "text", "图片中展示的服务器地址；留空不展示，避免意外公开"),
+            FieldSpec("online-list.footer-text", "底部文字", "text", "图片底部展示的文字"),
+            FieldSpec("online-list.custom-lines", "自定义信息行", "list", "每行一条，支持 MiniMessage、§ 与 & 颜色码；空行不占空间"),
+            FieldSpec("online-list.admin-permission", "管理员权限节点", "text", "留空时按 LuckPerms 组和 QQ 管理员自动判定"),
+            FieldSpec("online-list.display.prefix", "显示称号前缀", "boolean", "在玩家名前显示前缀"),
+            FieldSpec("online-list.display.suffix", "显示称号后缀", "boolean", "在玩家名后显示后缀"),
+            FieldSpec("online-list.display.admin-groups", "管理员组名", "list", "LuckPerms 组名，组内玩家按管理员金边卡片显示"),
+            FieldSpec("online-list.display.core-name", "核心别名", "text", "图片中显示的核心名称；留空自动探测"),
+            FieldSpec("online-list.display.prefix-format", "前缀模板", "text", "可用 {name} {display} {world} {ping} {server} {online} {max} 与 %PlaceholderAPI%"),
+            FieldSpec("online-list.display.suffix-format", "后缀模板", "text", "可用变量同上"),
+            FieldSpec("online-list.skin.enabled", "加载网络皮肤", "boolean", "关闭后用内置默认头像"),
+            FieldSpec("online-list.skin.offline-default-skins", "离线服只用内置皮肤", "boolean", "默认开启：离线服不请求皮肤站；装皮肤插件后仍显示其皮肤"),
+            FieldSpec("online-list.skin.timeout-ms", "皮肤请求超时（毫秒）", "number", "单个皮肤源的超时时间，失败自动回退"),
+            FieldSpec("online-list.skin.cache-size", "头像缓存容量", "number", "本地缓存的皮肤/头像数量"),
+            FieldSpec("online-list.skin.download-threads", "下载并发数", "number", "调低可减少低配机器瞬时负载"),
+            FieldSpec(
+                "online-list.skin.sources", "皮肤来源", "object-list", "按顺序尝试，失败后继续下一项",
+                fields = listOf(
+                    FieldSpec("type", "来源类型", "select", "csl/mojang/ely/ashcon/crafatar/avatar", options = listOf("csl", "mojang", "ely", "ashcon", "crafatar", "avatar")),
+                    FieldSpec("url", "查询 URL", "text", "支持 {name}、{uuid} 占位符"),
+                    FieldSpec("root", "纹理根地址", "text", "CSL 来源需要填写对应皮肤站根地址")
+                )
+            )
+        )
+    )
+
+    private val INVENTORY_SECTION = SectionSpec(
+        key = "inventory",
+        title = "背包图片",
+        description = "自定义背包与末影箱图片的背景，图片文件放在插件 data/inventory/backgrounds/ 目录。",
+        fields = listOf(
+            FieldSpec("inventory.render.custom-background.enabled", "启用自定义背景", "boolean", "关闭后使用内置背景"),
+            FieldSpec("inventory.render.custom-background.inventory-file", "背包背景文件", "text", "放在 data/inventory/backgrounds/ 下的文件名"),
+            FieldSpec("inventory.render.custom-background.ender-chest-file", "末影箱背景文件", "text", "留空时沿用背包背景"),
+            FieldSpec("inventory.render.custom-background.fit", "背景适配", "select", "cover 裁切铺满；stretch 拉伸到画布", options = listOf("cover", "stretch"))
+        )
+    )
+
+    private val CHAT_AI_SECTION = SectionSpec(
+        key = "chat-ai",
+        title = "群聊 AI",
+        description = "群里用触发词或 @ 机器人与 AI 聊天，带群内上下文。接口填 OpenAI 兼容地址即可。",
+        fields = listOf(
+            FieldSpec("chat-ai.enabled", "启用群聊 AI", "boolean", "关闭后群聊 AI 不响应"),
+            FieldSpec("chat-ai.base-url", "接口地址", "text", "OpenAI 兼容接口地址，通常填到 /v1"),
+            FieldSpec("chat-ai.api-key", "接口密钥", "password", "AI 服务密钥"),
+            FieldSpec("chat-ai.model", "模型名", "text", "需与服务提供方一致"),
+            FieldSpec("chat-ai.trigger", "触发词", "text", "消息以此开头才触发；留空时仅 @ 机器人触发"),
+            FieldSpec("chat-ai.system-prompt", "系统提示词", "textarea", "留空则使用内置提示词"),
+            FieldSpec("chat-ai.tools", "工具白名单", "list", "空列表允许全部工具；例如 search、get_server_status"),
+            FieldSpec("chat-ai.max-context", "最大上下文条数", "number", "群聊上下文保留的消息数"),
+            FieldSpec("chat-ai.think", "深度思考", "boolean", "原生推理模型用，需同时配置思考参数"),
+            FieldSpec("chat-ai.think-level", "推理设置", "text", "none/minimal/low/medium/high/xhigh/max 或整数 token 预算"),
+            FieldSpec("chat-ai.think-param", "思考参数名", "select", "按模型厂商选择", options = listOf("reasoning_effort", "effort", "thinking_level", "reasoning.effort", "thinking.type", "thinking_budget", "enable_thinking")),
+            FieldSpec("chat-ai.compress.target", "压缩目标 token", "number", "上下文压缩后的目标长度"),
+            FieldSpec("chat-ai.compress.keep", "压缩保留条数", "number", "压缩时原样保留的最近消息数")
+        )
+    )
+
+    private val TTS_SECTION = SectionSpec(
+        key = "tts",
+        title = "语音合成 TTS",
+        description = "把 AI 回复合成语音发到群。支持预制音色、自然语言描述音色与克隆音色三种模式。",
+        fields = listOf(
+            FieldSpec("tts.enabled", "启用 TTS", "boolean", "关闭后 speak_tts 工具不可用"),
+            FieldSpec("tts.base-url", "接口地址", "text", "OpenAI 兼容接口，通常填到 /v1"),
+            FieldSpec("tts.api-key", "接口密钥", "password", "TTS 服务密钥"),
+            FieldSpec("tts.public-base-url", "公网地址", "text", "QQ 服务器通过它拉取音频；upload-mode=url 时需要"),
+            FieldSpec("tts.upload-mode", "上传方式", "select", "url=需要公网地址；qq-upload=尝试通过 QQ 上传", options = listOf("url", "qq-upload")),
+            FieldSpec("tts.format", "音频格式", "text", "如 wav、mp3"),
+            FieldSpec("tts.max-per-turn", "每轮最多条数", "number", "同一轮对话允许合成的语音条数"),
+            FieldSpec("tts.preset-model", "预制音色模型", "text", "mode=preset 时使用"),
+            FieldSpec("tts.preset-default-voice", "默认预制音色", "text", "未指定 voice 时使用"),
+            FieldSpec("tts.natural-model", "自然音色模型", "text", "mode=natural 时使用"),
+            FieldSpec("tts.natural-default-voice", "默认音色描述", "text", "未指定 description 时使用"),
+            FieldSpec("tts.clone-model", "克隆音色模型", "text", "mode=clone 时使用"),
+            FieldSpec("tts.clone-voices-dir", "克隆音色目录", "text", "相对 data/ 目录，存放参考音频"),
+            FieldSpec("tts.clone-default-voice", "默认克隆音色", "text", "默认参考音频文件名")
+        )
+    )
+
+    private val SEARCH_SECTION = SectionSpec(
+        key = "search",
+        title = "联网搜索",
+        description = "AI 联网搜索。选定服务商后通常只需填 API Key，接口地址由插件内置；custom/js 可自定义。",
+        fields = listOf(
+            FieldSpec("search.provider", "搜索服务商", "select", "none/exa/brave/jina/pmeta/zhipu/doubao/deepseek/custom/js", options = listOf("none", "exa", "brave", "jina", "pmeta", "zhipu", "doubao", "deepseek", "custom", "js")),
+            FieldSpec("search.api-key", "API Key", "password", "搜索服务密钥"),
+            FieldSpec("search.api-url", "自定义接口地址", "text", "仅 provider=custom 时必填"),
+            FieldSpec("search.result-count", "结果条数", "number", "1–10，返回给 AI 的搜索结果数量"),
+            FieldSpec("search.fetch-pages", "抓取网页正文", "boolean", "部分服务商支持，如 Exa、Jina、Brave"),
+            FieldSpec("search.js-code", "JS 自定义搜索代码", "textarea", "仅 provider=js 时使用；可用全局函数 search(url, options) 发请求")
+        )
+    )
+
+    private val NETWORK_SECTION = SectionSpec(
+        key = "network",
+        title = "网络与运行",
+        description = "代理、存储后端、语言与诊断日志。代理对 AI 请求、搜索、TTS 与更新检查共用；修改后需重启。",
+        fields = listOf(
+            FieldSpec("network.proxy.enabled", "启用代理", "boolean", "启用后所有插件网络请求走同一代理"),
+            FieldSpec("network.proxy.type", "代理类型", "select", "http 或 socks/socks5", options = listOf("http", "socks", "socks5")),
+            FieldSpec("network.proxy.host", "代理主机", "text", "代理 IP 或域名"),
+            FieldSpec("network.proxy.port", "代理端口", "number", "1–65535"),
+            FieldSpec("storage.type", "状态存储", "select", "sqlite=优先从 SQLite 读取（INI 仍写盘）；其它值使用 INI 文件", options = listOf("sqlite", "ini")),
+            FieldSpec("language", "消息语言", "select", "插件消息语言", options = listOf("zh_CN", "en_US")),
+            FieldSpec("debug", "诊断日志", "boolean", "输出额外诊断信息；排障后建议关闭"),
+            FieldSpec("proxy-bridge.enabled", "代理端桥接", "boolean", "使用 Velocity/BungeeCord 代理端时开启互通")
+        )
+    )
+
+    private val JOIN_APPROVE_SECTION = SectionSpec(
+        key = "join-approve",
+        title = "入群审批",
+        description = "自动处理入群申请。策略按顺序匹配，第一条命中的生效；都不命中则留给人工审批。需要机器人具备白名单能力。",
+        fields = listOf(
+            FieldSpec("join-approve.enabled", "启用自动审批", "boolean", "关闭时不自动处理入群申请"),
+            FieldSpec("join-approve.interval-seconds", "轮询间隔（秒）", "number", "间隔过小可能触发平台频控"),
+            FieldSpec(
+                "join-approve.strategies", "审批策略", "object-list", "按顺序匹配，第一条命中的生效",
+                fields = listOf(
+                    FieldSpec("name", "策略名", "text"),
+                    FieldSpec("mode", "动作", "select", "allow=通过；deny=拒绝", options = listOf("allow", "deny")),
+                    FieldSpec("openids", "申请人 OpenID", "list", "留空对所有申请人生效"),
+                    FieldSpec("reject-reason", "拒绝理由", "text", "mode=deny 时展示给申请人")
+                )
+            )
+        )
+    )
+
+    private val LINK_SECTION = SectionSpec(
+        key = "link",
+        title = "中心化链接",
+        description = "把服务器接入 huhobot.us.ci 或自部署站点，展示页可见在线人数、在线玩家与最近聊天；WebUI 登录需另配用户名密码。",
+        fields = listOf(
+            FieldSpec("link.enabled", "启用上报", "boolean", "开启后定时向平台上报服务器状态"),
+            FieldSpec("link.base-url", "平台地址", "text", "公共服务填 https://huhobot.us.ci，自部署填自己的域名"),
+            FieldSpec("link.server-key", "服务器 Key", "password", "平台控制台「新建服务器」获得的 key，只显示一次"),
+            FieldSpec("link.report-interval-seconds", "上报间隔（秒）", "number", "平台有限频，建议不低于 30"),
+            FieldSpec("link.webui-user", "中心化 WebUI 用户", "text", "留空则中心化 WebUI 不可用，展示页不受影响"),
+            FieldSpec("link.webui-pass", "中心化 WebUI 密码", "password", "只以哈希形式参与鉴权，明文不出服务器")
+        )
+    )
+
+    private val DAILY_REPORT_SECTION = SectionSpec(
+        key = "daily-report",
+        title = "每日群报",
+        description = "每天到设定时间向所有配置群推送过去 24 小时的在线峰值、均值、当前在线、TPS、内存与运行时长。",
+        fields = listOf(
+            FieldSpec("daily-report.enabled", "启用每日群报", "boolean", "关闭后不再推送"),
+            FieldSpec("daily-report.time", "发送时间", "text", "24 小时制 HH:mm，例如 08:00", placeholder = "08:00")
+        )
+    )
+
     /** 全部配置分节，按此顺序渲染。 */
     val SECTIONS: List<SectionSpec> = listOf(
         BOT_SECTION,
         SERVER_SECTION,
+        ONLINE_LIST_SECTION,
+        INVENTORY_SECTION,
         CHAT_FORMAT_SECTION,
         PLAYER_EVENTS_SECTION,
         SERVER_NOTIFY_SECTION,
@@ -309,10 +488,17 @@ object WebUiSchema {
         FEATURES_SECTION,
         AUDIT_SECTION,
         AGENT_SECTION,
+        CHAT_AI_SECTION,
+        TTS_SECTION,
+        SEARCH_SECTION,
+        NETWORK_SECTION,
+        JOIN_APPROVE_SECTION,
         COMMANDS_SECTION,
         CUSTOM_COMMANDS_SECTION,
         BINDING_SECTION,
         COMMAND_BLACKLIST_SECTION,
+        LINK_SECTION,
+        DAILY_REPORT_SECTION,
         UPDATE_CHECK_SECTION,
         PLACEHOLDER_API_SECTION
     )
