@@ -13,6 +13,27 @@ import io.github.kloping.qqbot.entities.ex.Keyboard
 /** 普通群成员可使用的命令。 */
 class PublicCommands : CommandSupport() {
 
+    companion object {
+        /**
+         * 帮助列表的优先顺序：按日常使用频率估计，高频命令排在最前（第一页就能看到）。
+         * 未列出的命令按名称排序，排在后面。
+         */
+        private val POPULAR_ORDER = listOf(
+            // 最常用：查在线、绑定、服务器状态，以及管理员的执行入口
+            "查在线", "绑定", "motd", "执行命令", "agent", "我的背包", "聊天记录", "帮助",
+            "玩家聊天", "我的末影箱", "AI", "版本", "执行", "查信息", "发信息",
+            "MC显示名称", "QQ显示名称", "在线服务器", "解除绑定", "锁定", "解除锁定",
+            "addons",
+            // 其余管理员操作
+            "踢人", "撤回", "背包查看", "查管理", "加管理",
+            "删管理", "强制解绑", "全量", "聊天状态", "聊天清空", "聊天压缩",
+            "末影箱查看", "管理员执行", "添加白名单", "删除白名单", "查白名单",
+            "背包物品查询", "末影箱物品查询", "添加免验证", "取消免验证",
+            "newsession", "stop", "压缩", "压缩token", "压缩保留", "删除信息",
+            "管理方式", "blockMotd", "unblockMotd"
+        )
+    }
+
     @Commands(command = "查信息", describe = "查询 OpenId 信息")
     fun queryInfo(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
         if (params.isBlank()) {
@@ -175,9 +196,11 @@ class PublicCommands : CommandSupport() {
 
         // 管理员命令只展示给管理员；非管理员连按钮也看不到，避免点了没权限
         val admin = isAdmin(plugin, event)
+        val rank = compareBy<HelpRow> { POPULAR_ORDER.indexOf(it.name).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+            .thenBy { it.name }
         val visible = rows.filter { !it.onlyAdmin || admin }
             .distinctBy { it.name }
-            .sortedBy { it.name }
+            .sortedWith(rank)
         if (visible.isEmpty()) {
             reply(plugin, event, "当前没有可用命令。")
             return
