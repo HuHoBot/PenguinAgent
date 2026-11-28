@@ -324,7 +324,7 @@ agent:
   #   X-Custom-Auth: 'your-token'
   #   X-Source: 'Minecraft-Server'
   headers: {}
-# 群聊 AI 的模型、触发词、上下文和可用工具。
+# 群聊 AI 的模型、触发方式、上下文和可用工具。@机器人 + 非指令消息即触发聊天 AI。
 # ==================== 群聊 AI ====================
 chat-ai:
   # 是否启用「chat-ai」功能。
@@ -335,7 +335,8 @@ chat-ai:
   api-key: ''
   # 模型名称，需与服务提供方一致。
   model: gpt-4o-mini
-  # 群聊 AI 的触发词。
+  # 已废弃：聊天 AI 现在由「@机器人 + 非指令消息」触发，无需触发词。
+  # 仅在消息恰好以该词开头时自动剥掉它，用于兼容旧习惯；不 @ 机器人绝不会触发。
   trigger: ai
   # 是否启用本项行为；true 开启，false 关闭。
   think: false

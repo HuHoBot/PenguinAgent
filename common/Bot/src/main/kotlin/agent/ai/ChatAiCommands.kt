@@ -8,20 +8,6 @@ import io.github.kloping.qqbot.api.v2.GroupMessageEvent
 
 /** 聊天 AI 的群管理命令。 */
 class ChatAiCommands : CommandSupport() {
-    @Commands(command = "AI", describe = "与群聊 AI 对话（只读）")
-    fun chat(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
-        if(!plugin.getChatAiEnabled()) { reply(plugin,event,"聊天 AI 未开启，请在 chat-ai.enabled 开启并配置接口"); return }
-        if (params.isBlank()) { reply(plugin,event,"用法：/AI <你想说的话>"); return }
-        // Acknowledge first: model calls can take seconds and a silent bot looks offline.
-        agent.QClient.replyText(event, "聊天 AI 正在处理…")
-        plugin.submitAsync {
-            val handled = ChatAiManager.handle(plugin, groupId(event), event.sender?.openid ?: "",event.sender?.username ?: "群员",
-                plugin.getChatAiTrigger()+" "+params) { answer -> agent.QClient.replyText(event,answer) }
-            if (!handled) agent.QClient.replyText(event, "聊天 AI 未就绪：请检查 chat-ai 的接口地址、密钥与模型配置。")
-        }
-    }
-
-
     @Commands(command = "聊天清空", describe = "清除本群的聊天 AI 共享记录", onlyAdmin = true)
     fun clearChat(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
         if (!requireAdmin(plugin, event)) return

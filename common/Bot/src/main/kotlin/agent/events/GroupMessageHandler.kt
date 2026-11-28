@@ -17,6 +17,7 @@ import agent.tools.FaceEmojiParser
 import agent.tools.MessageAttachmentParser
 import io.github.kloping.qqbot.api.v2.GroupMessageEvent
 import io.github.kloping.qqbot.impl.ListenerHost
+import io.github.kloping.qqbot.impl.message.v2.BaseGroupMessageEvent
 import io.github.kloping.qqbot.impl.message.v2.BaseMessageEvent
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -150,9 +151,10 @@ class GroupMessageHandler(
 
             BaseCommand.DispatchResult.HANDLED -> Unit
             BaseCommand.DispatchResult.NOT_HANDLED -> {
-                // 聊天 AI：@机器人 的非命令消息交给聊天助手（启用时），不再转发进游戏
+                // 聊天 AI：只有「@机器人 + 非命令消息」才触发；不 @ 绝不触发，也不转发进游戏。
+                // @机器人 查在线 / @机器人 /查在线 会在 dispatchCommand 阶段被命令消费，走不到这里。
                 val chatAiEnabled = plugin.getChatAiEnabled()
-                if (chatAiEnabled) {
+                if (chatAiEnabled && isMentioningBot(event, content)) {
                     val mentionStripped = Regex("<@!?[^>]+>").replace(content, "").trim()
                     if (mentionStripped.isNotEmpty()) {
                         val handledByChatAi = agent.ai.ChatAiManager.handle(
@@ -167,6 +169,36 @@ class GroupMessageHandler(
                 forwardFullGroupMessage(groupId, event)
             }
         }
+    }
+
+    /**
+     * 消息是否真的 @ 了本机器人。群聊 AI 必须由此判定，不能用「有没有文字」代替——
+     * 私域机器人会收到群内所有消息，不 @ 时也会走到这里。
+     */
+    private fun isMentioningBot(event: GroupMessageEvent, content: String): Boolean {
+        // 1) SDK 解析出的 mentions：botAccount=true 即机器人账号
+        try {
+            val mentions = (event as? BaseGroupMessageEvent)?.mentions
+            if (!mentions.isNullOrEmpty() && mentions.any { it.botAccount == true }) return true
+        } catch (_: Throwable) {
+        }
+        // 2) metadata 中的 mentions（部分事件版本只给 JSON）
+        try {
+            val array = (event as? BaseMessageEvent<*>)?.metadata?.getJSONArray("mentions")
+            if (array != null) {
+                for (i in 0 until array.size) {
+                    if (array.getJSONObject(i)?.getBooleanValue("bot") == true) return true
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        // 3) 群 @ 机器人的消息内容形如 <@!appid> 或 <@appid>
+        val appid = try {
+            agent.QClient.getStarter()?.bot?.config?.appid
+        } catch (_: Throwable) {
+            null
+        }
+        return !appid.isNullOrBlank() && Regex("<@!?${Regex.escape(appid)}>").containsMatchIn(content)
     }
 
     private fun isAllowedGroup(groupId: String): Boolean {

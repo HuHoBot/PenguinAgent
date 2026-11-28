@@ -50,9 +50,10 @@ object ChatAiManager {
         // 新一轮对话：重置该群的 TTS 每轮次数
         TtsManager.beginTurn(groupOpenId)
         var text = content.trim()
+        // 触发方式已改为「@机器人 + 消息」，不再要求触发词；
+        // 旧版触发词仅在消息恰好以它开头时自动剥掉，以兼容已有使用习惯。
         val trigger = plugin.getChatAiTrigger().trim()
-        if (trigger.isNotEmpty()) {
-            if (!text.startsWith(trigger, true)) return false
+        if (trigger.isNotEmpty() && text.startsWith(trigger, true)) {
             text = text.substring(trigger.length).trim()
         }
         if (text.isEmpty()) text = "你好"

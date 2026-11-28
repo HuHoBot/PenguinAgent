@@ -364,7 +364,7 @@ object WebUiSchema {
             FieldSpec("chat-ai.base-url", "接口地址", "text", "OpenAI 兼容接口地址，通常填到 /v1"),
             FieldSpec("chat-ai.api-key", "接口密钥", "password", "AI 服务密钥"),
             FieldSpec("chat-ai.model", "模型名", "text", "需与服务提供方一致"),
-            FieldSpec("chat-ai.trigger", "触发词", "text", "消息以此开头才触发；留空时仅 @ 机器人触发"),
+            FieldSpec("chat-ai.trigger", "触发词（已废弃）", "text", "现在必须 @机器人 + 非指令消息才触发聊天 AI；此项仅在消息以它开头时自动剥掉，兼容旧习惯；不 @ 不会触发"),
             FieldSpec("chat-ai.system-prompt", "系统提示词", "textarea", "留空则使用内置提示词"),
             FieldSpec("chat-ai.tools", "工具白名单", "list", "空列表允许全部工具；例如 search、get_server_status"),
             FieldSpec("chat-ai.max-context", "最大上下文条数", "number", "群聊上下文保留的消息数"),
