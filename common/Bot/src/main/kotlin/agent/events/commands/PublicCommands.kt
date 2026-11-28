@@ -8,6 +8,7 @@ import agent.onlinelist.OnlineListBridge
 import agent.onlinelist.OnlineListImageReply
 import agent.state.CommandRepositories
 import io.github.kloping.qqbot.api.v2.GroupMessageEvent
+import io.github.kloping.qqbot.entities.ex.Keyboard
 
 /** 普通群成员可使用的命令。 */
 class PublicCommands : CommandSupport() {
@@ -139,11 +140,9 @@ class PublicCommands : CommandSupport() {
         reply(plugin, event, "当前已连接服务器：${plugin.getBotName()}")
     }
 
-    @Commands(command = "帮助", describe = "查看所有命令帮助")
+    @Commands(command = "帮助", describe = "查看所有命令帮助（点按钮自动填入命令）")
     fun help(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
-        val md = StringBuilder()
-        md.appendLine("# HuHoBot 命令帮助")
-        md.appendLine()
+        val requestedPage = params.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
 
         // 收集三处命令，按 key 去重并保留优先级最高的来源
         val addonCmdMap = mutableMapOf<String, Pair<RegisteredCommand, String>>()
@@ -174,25 +173,80 @@ class PublicCommands : CommandSupport() {
             rows += HelpRow(cmd.command, "${cmd.describe}（扩展：$addonName）", cmd.onlyAdmin)
         }
 
-        fun appendSection(title: String, commands: List<HelpRow>) {
-            if (commands.isEmpty()) return
-            md.appendLine("## $title")
-            md.appendLine()
-            md.appendLine("| 命令 | 说明 | 权限 |")
-            md.appendLine("| --- | --- | --- |")
-            for (cmd in commands.sortedBy { it.name }) {
-                val permission = if (cmd.onlyAdmin) "管理员" else "公开"
-                md.appendLine("| /${cmd.name} | ${cmd.description} | $permission |")
+        // 管理员命令只展示给管理员；非管理员连按钮也看不到，避免点了没权限
+        val admin = isAdmin(plugin, event)
+        val visible = rows.filter { !it.onlyAdmin || admin }
+            .distinctBy { it.name }
+            .sortedBy { it.name }
+        if (visible.isEmpty()) {
+            reply(plugin, event, "当前没有可用命令。")
+            return
+        }
+
+        // 每页 12 个命令（3 行 × 4 按钮），再占一行翻页按钮，控制在 QQ 键盘行列限制内
+        val pageSize = 12
+        val totalPages = (visible.size + pageSize - 1) / pageSize
+        val page = requestedPage.coerceAtMost(totalPages)
+        val slice = visible.drop((page - 1) * pageSize).take(pageSize)
+
+        val md = StringBuilder()
+        md.appendLine("# HuHoBot 命令帮助（第 $page/$totalPages 页）")
+        md.appendLine()
+        md.appendLine("点下方按钮会把命令填进输入框，确认后发送即可。")
+        md.appendLine()
+        for (row in slice) {
+            val permission = if (row.onlyAdmin) "管理员" else "公开"
+            md.appendLine("- **/${row.name}** — ${row.description}（$permission）")
+        }
+
+        // 指令按钮（type=2）：客户端自动把 @机器人 + data 插入输入框，用户确认后发送。
+        // enter 保持 false：群聊场景不支持自动发送，只做填充；permission=2 所有人可点。
+        val builder = Keyboard.KeyboardBuilder.create()
+        var rowBuilder = builder.addRow()
+        slice.forEachIndexed { index, row ->
+            if (index > 0 && index % 4 == 0) {
+                rowBuilder.build()
+                rowBuilder = builder.addRow()
             }
-            md.appendLine()
+            val label = if (row.name.length <= 10) row.name else row.name.take(9) + "…"
+            rowBuilder.addButton()
+                .setLabel(label)
+                .setStyle(1)
+                .setActionType(2)
+                .setActionData("/${row.name}")
+                .setActionEnter(false)
+                .setPermissionType(2)
+                .setUnSupportTips("请升级QQ客户端后再操作")
+                .build()
+        }
+        rowBuilder.build()
+
+        if (totalPages > 1) {
+            val nav = builder.addRow()
+            if (page > 1) {
+                nav.addButton()
+                    .setLabel("上一页")
+                    .setStyle(0)
+                    .setActionType(2)
+                    .setActionData("/帮助 ${page - 1}")
+                    .setActionEnter(false)
+                    .setPermissionType(2)
+                    .build()
+            }
+            if (page < totalPages) {
+                nav.addButton()
+                    .setLabel("下一页")
+                    .setStyle(0)
+                    .setActionType(2)
+                    .setActionData("/帮助 ${page + 1}")
+                    .setActionEnter(false)
+                    .setPermissionType(2)
+                    .build()
+            }
+            nav.build()
         }
 
-        appendSection("公开命令", rows.filterNot { it.onlyAdmin })
-        if (isAdmin(plugin, event)) {
-            appendSection("管理员命令", rows.filter { it.onlyAdmin })
-        }
-
-        plugin.replyMarkdown(event, md.toString().trimEnd())
+        plugin.replyMarkdownPersistent(event, md.toString().trimEnd(), builder.build())
     }
 
     @Commands(command = "执行", describe = "执行自定义命令")

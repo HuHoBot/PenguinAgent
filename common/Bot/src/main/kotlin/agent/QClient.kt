@@ -688,11 +688,25 @@ object QClient {
         }
     }
 
-    /** 回复指定群消息并发送自定义 Markdown。 */
+    /** 回复指定群消息并发送自定义 Markdown（带键盘时 30 秒自动撤回）。 */
     fun replyMarkdown(
         event: GroupMessageEvent,
         markdownContent: String,
         keyboard: Keyboard? = null
+    ): Boolean = replyMarkdown(event, markdownContent, keyboard, autoRecall = true)
+
+    /** 回复帮助等需要长期保留的键盘消息：不安排自动撤回。 */
+    fun replyMarkdownPersistent(
+        event: GroupMessageEvent,
+        markdownContent: String,
+        keyboard: Keyboard
+    ): Boolean = replyMarkdown(event, markdownContent, keyboard, autoRecall = false)
+
+    private fun replyMarkdown(
+        event: GroupMessageEvent,
+        markdownContent: String,
+        keyboard: Keyboard?,
+        autoRecall: Boolean
     ): Boolean {
         val plugin = BotShared.getPlugin()
         if (!::starter.isInitialized) {
@@ -722,7 +736,7 @@ object QClient {
                 JSON.toJSONString(payload),
                 Channel.SEND_MESSAGE_HEADERS
             )
-            scheduleKeyboardRecall(groupId, keyboard, result)
+            if (autoRecall) scheduleKeyboardRecall(groupId, keyboard, result)
             true
         } catch (error: Exception) {
             plugin.log_error("回复 Markdown 失败: ${error.message}")

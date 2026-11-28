@@ -90,6 +90,13 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         keyboard: Keyboard?
     ): Boolean = QClient.replyMarkdown(event, markdownContent, keyboard)
 
+    /** 回复带按钮的帮助消息：不自动撤回，保证按钮长期可点。 */
+    fun replyMarkdownPersistent(
+        event: GroupMessageEvent,
+        markdownContent: String,
+        keyboard: Keyboard
+    ): Boolean = QClient.replyMarkdownPersistent(event, markdownContent, keyboard)
+
     /** 回复触发消息所在的 QQ 群，同时发送文本和网络图片。 */
     override fun replyWithImg(
         event: GroupMessageEvent,
