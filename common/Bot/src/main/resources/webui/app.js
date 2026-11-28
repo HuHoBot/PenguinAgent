@@ -237,6 +237,15 @@ const SECTION_ICONS = {
     "command-blacklist": "i-ban",
     "update-check": "i-refresh",
     "placeholder-api": "i-code",
+    "online-list": "i-grid",
+    inventory: "i-file",
+    "chat-ai": "i-spark",
+    tts: "i-file",
+    search: "i-globe",
+    network: "i-sliders",
+    "join-approve": "i-shield",
+    link: "i-link",
+    "daily-report": "i-bell",
 };
 
 const VIRTUAL_META = {
@@ -247,10 +256,12 @@ const VIRTUAL_META = {
 const NAV_GROUPS = [
     ["工作台", ["status"]],
     ["机器人", ["bot", "server"]],
-    ["群内体验", ["chat-format", "player-events", "server-notify", "motd", "markdown"]],
-    ["安全与权限", ["admin", "binding", "whitelist", "filter-regex", "command-blacklist", "audit"]],
-    ["AI 与指令", ["agent", "commands", "custom-commands"]],
-    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api"]],
+    ["群内体验", ["chat-format", "player-events", "server-notify", "motd", "markdown",
+        "online-list", "inventory", "daily-report"]],
+    ["安全与权限", ["admin", "binding", "whitelist", "filter-regex", "command-blacklist", "audit",
+        "join-approve"]],
+    ["AI 与指令", ["agent", "chat-ai", "tts", "search", "commands", "custom-commands"]],
+    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network", "link"]],
 ];
 
 const GENERAL_TITLES = {
@@ -272,6 +283,15 @@ const GENERAL_TITLES = {
     "update-check": "更新检查",
     "placeholder-api": "占位符",
     "server-notify": "通知总开关",
+    "online-list": "图片与皮肤",
+    inventory: "背景设置",
+    "chat-ai": "模型接口",
+    tts: "语音接口",
+    search: "搜索服务",
+    network: "代理与运行",
+    "join-approve": "审批开关",
+    link: "平台连接",
+    "daily-report": "推送设置",
 };
 
 const GROUP_TITLES = {

@@ -636,14 +636,6 @@ commands:
   锁定: true
   # 是否启用 QQ「解除锁定」命令。
   解除锁定: true
-  # 命令「AI」是否启用。
-  AI:
-    # 是否允许群聊 AI 命令。
-    enable: true
-    # 是否把群聊 AI 命令放进 QQ 指令面板。
-    pushMenu: true
-    # QQ 指令面板中的排序优先级，数值越小越靠前。
-    priority: 1
 # 跨服务器消息桥开关。
 proxy-bridge:
   # 是否启用「proxy-bridge」功能。
