@@ -21,12 +21,14 @@ import agent.spigot.commands.SendCommand
 import agent.spigot.commands.HybridCommandExecutor
 import agent.spigot.events.AccountLockGuard
 import agent.spigot.manager.FoliaScheduler
+import agent.spigot.manager.ServerMode
 import agent.spigot.events.ForceBindGuard
 import agent.spigot.events.GameChat
 import agent.spigot.events.OnBotCommand
 import agent.spigot.events.OnBotRecvMsg
 import agent.spigot.manager.ConfigManager
 import agent.spigot.manager.QrLoginManager
+import agent.spigot.manager.ReloadGate
 import agent.spigot.manager.ServerNotifyManager
 import agent.spigot.integration.PlaceholderApiSupport
 import agent.spigot.inventory.InventoryRenderer
@@ -51,6 +53,7 @@ import org.bukkit.plugin.java.JavaPlugin
 import org.bstats.bukkit.Metrics
 import java.io.File
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 
 class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     companion object {
@@ -71,6 +74,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     private val reloadBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     private val reloadQueued = java.util.concurrent.atomic.AtomicBoolean(false)
     private val fullRestartQueued = java.util.concurrent.atomic.AtomicBoolean(false)
+    /** 保护 [reloadBusy] 与两个合并标记之间的“检查-设置”，避免请求与收尾线程互相错过。 */
+    private val reloadLock = Any()
+    private val reloadGate = ReloadGate()
     @Volatile private var stopping = false
 
     private lateinit var configManager: ConfigManager
@@ -209,6 +215,8 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         runCatching { agent.spigot.scripting.AddonSources.closeAll() }
         runCatching { agent.spigot.scripting.ModuleDownloads.stop() }
         stopping = true
+        // 停机后不会再有一轮重载能结算等待者，直接放行，避免 HTTP 线程空等 30 秒。
+        reloadGate.cancelAll()
         runtimeCommandMap?.let(::removeFallbackCommand)
         runCatching { reloadExecutor.shutdownNow() }
         runCatching { assetExecutor.shutdownNow() }
@@ -277,90 +285,138 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
 
     override fun reloadPluginConfig() = requestConfigReload(fullRestart = false)
 
-    private fun requestConfigReload(fullRestart: Boolean) {
-        if (stopping || !::configManager.isInitialized) return
-        if (!reloadBusy.compareAndSet(false, true)) {
-            reloadQueued.set(true)
-            if (fullRestart) fullRestartQueued.set(true)
+    /**
+     * 请求一轮配置重载。
+     *
+     * [waiter] 用于“保存后必须立刻读到新值”的调用方（WebUI、扫码登录）：只有当一轮
+     * 在本次请求之后才开始的、并且成功把新快照切进内存的重载完成时才会被结算。
+     * 该参数只允许由 [reloadExecutor] 线程（即刚写完配置文件之后）传入，否则轮次编号
+     * 与 [ConfigManager.prepareReloadFile] 的执行顺序无法保证。
+     */
+    private fun requestConfigReload(fullRestart: Boolean, waiter: CompletableFuture<Boolean>? = null) {
+        if (stopping || !::configManager.isInitialized) {
+            waiter?.complete(false)
+            return
+        }
+        // 登记时必须记录“当前已开始的轮次数”：同一时间只有一轮在跑，先开始的那一轮
+        // 可能已经读过旧文件，不能用来结算本次改动。
+        waiter?.let { reloadGate.track(reloadGate.snapshot(), it) }
+        // 占用与“合并标记”必须在同一把锁里做，否则会和 finishReloadQueue 互相错过：
+        // 一边设了合并标记、另一边已经看过标记并放开 busy，这一次保存就永远等不到重载。
+        val claimed = synchronized(reloadLock) {
+            if (reloadBusy.get()) {
+                reloadQueued.set(true)
+                if (fullRestart) fullRestartQueued.set(true)
+                false
+            } else {
+                reloadBusy.set(true)
+                true
+            }
+        }
+        if (!claimed) {
             log_info("配置重载已在后台进行；本次请求已合并到下一轮")
             return
         }
-        if (FoliaScheduler.isGlobalThread()) showBanner(true) else submit { if (!stopping) showBanner(true) }
-        log_info(if (fullRestart) "正在后台准备完整重载，不会等待图片/网络线程" else "正在后台准备配置重载")
         try {
+            if (FoliaScheduler.isGlobalThread()) showBanner(true) else submit { if (!stopping) showBanner(true) }
+            log_info(if (fullRestart) "正在后台准备完整重载，不会等待图片/网络线程" else "正在后台准备配置重载")
             reloadExecutor.execute {
+                val round = reloadGate.markStarted()
                 val prepared = configManager.prepareReloadFile()
                 if (!prepared || stopping) {
+                    reloadGate.settle(round, false)
                     finishReloadQueue()
                     return@execute
                 }
-                FoliaScheduler.runNow(this, Runnable {
-                    try {
-                        if (stopping || !isEnabled) return@Runnable
-                        configManager.activateReload()
-                        warnIfUnsafeModerationMode()
-                        val changed = configManager.changedOnLastActivation()
-                        fun anyChanged(vararg prefixes: String): Boolean = changed.any { path ->
-                            prefixes.any { prefix -> path == prefix || path.startsWith("$prefix.") }
-                        }
-                        val onlineChanged = fullRestart || anyChanged("serverName", "online-list", "motd")
-                        val inventoryChanged = fullRestart || anyChanged("inventory", "online-list.skin")
-                        val panelChanged = fullRestart || anyChanged("bot.groups", "commands", "command-panel", "custom-commands", "language")
-                        val proxyChanged = fullRestart || anyChanged("proxy")
-                        val timerConfigChanged = fullRestart || anyChanged("binding.member-check", "join-approve")
-                        val performanceChanged = fullRestart || anyChanged("server-notify.performance")
-                        PlaceholderApiSupport.setup(this)
-                        if (proxyChanged) agent.spigot.manager.ProxyBridge.initialize(this, configManager.proxyBridgeEnabled())
-                        GroupCommandConfigStore.configureDataDir(runtimeDataFolder)
-                        agent.state.CommandMappingStore.refresh()
-                        agent.state.PermissionGroupsStore.reload()
-                        submitAsync { GroupCommandConfigStore.syncFolders(configManager.groupOpenIds()) }
-                        setupCommandConflictFallback()
-                        if (fullRestart) QrLoginManager.stop()
-                        if (inventoryChanged) initializeInventoryRendererAsync()
-                        if (onlineChanged) initializeOnlineListRenderer()
-                        if (fullRestart || anyChanged("chat-log")) restartChatLogRenderer()
-                        agent.events.commands.CustomCommandRegistry.replace(getCustomCommands())
-                        if (timerConfigChanged) {
-                            agent.ai.GroupMemberVerifier.stop(); agent.ai.GroupMemberVerifier.start()
-                            agent.ai.JoinApproveManager.stop(); agent.ai.JoinApproveManager.start()
-                        }
-                        // Timed tasks are data-file based; reconfigure on every config reload so edits made
-                        // while the server is running are picked up and the previous timer is cancelled.
-                        agent.tasks.TimedTaskManager.configure(runtimeDataFolder)
-                        if (performanceChanged) performanceWatcher.start()
-                        submitAsync {
-                            initializeMarkdownTemplates()
-                            if (panelChanged) QClient.syncGroupPanels()
-                        }
-                        if (fullRestart) launchQqClient()
-                        logCommandExecutor()
-                        ensureForceBindAvailable()
-                        if (fullRestart) {
-                            submitAsync {
-                                runCatching { agent.web.WebUiServer.stop(); agent.web.WebUiServer.start() }
+                // runNow 自身也可能抛（调度器已关闭等）：那样这一轮永远不会有人结算，
+                // 必须就地收尾，否则保存方要空等到超时。
+                runCatching {
+                    FoliaScheduler.runNow(this, Runnable {
+                        var activated = false
+                        try {
+                            if (stopping || !isEnabled) return@Runnable
+                            configManager.activateReload()
+                            activated = true
+                            warnIfUnsafeModerationMode()
+                            val changed = configManager.changedOnLastActivation()
+                            fun anyChanged(vararg prefixes: String): Boolean = changed.any { path ->
+                                prefixes.any { prefix -> path == prefix || path.startsWith("$prefix.") }
                             }
+                            val onlineChanged = fullRestart || anyChanged("serverName", "online-list", "motd")
+                            val inventoryChanged = fullRestart || anyChanged("inventory", "online-list.skin")
+                            val panelChanged = fullRestart || anyChanged("bot.groups", "commands", "command-panel", "custom-commands", "language")
+                            val proxyChanged = fullRestart || anyChanged("proxy")
+                            val timerConfigChanged = fullRestart || anyChanged("binding.member-check", "join-approve")
+                            val performanceChanged = fullRestart || anyChanged("server-notify.performance")
+                            PlaceholderApiSupport.setup(this)
+                            if (proxyChanged) agent.spigot.manager.ProxyBridge.initialize(this, configManager.proxyBridgeEnabled())
+                            GroupCommandConfigStore.configureDataDir(runtimeDataFolder)
+                            agent.state.CommandMappingStore.refresh()
+                            agent.state.PermissionGroupsStore.reload()
+                            submitAsync { GroupCommandConfigStore.syncFolders(configManager.groupOpenIds()) }
+                            setupCommandConflictFallback()
+                            if (fullRestart) QrLoginManager.stop()
+                            if (inventoryChanged) initializeInventoryRendererAsync()
+                            if (onlineChanged) initializeOnlineListRenderer()
+                            if (fullRestart || anyChanged("chat-log")) restartChatLogRenderer()
+                            agent.events.commands.CustomCommandRegistry.replace(getCustomCommands())
+                            if (timerConfigChanged) {
+                                agent.ai.GroupMemberVerifier.stop(); agent.ai.GroupMemberVerifier.start()
+                                agent.ai.JoinApproveManager.stop(); agent.ai.JoinApproveManager.start()
+                            }
+                            // Timed tasks are data-file based; reconfigure on every config reload so edits made
+                            // while the server is running are picked up and the previous timer is cancelled.
+                            agent.tasks.TimedTaskManager.configure(runtimeDataFolder)
+                            if (performanceChanged) performanceWatcher.start()
+                            submitAsync {
+                                initializeMarkdownTemplates()
+                                if (panelChanged) QClient.syncGroupPanels()
+                            }
+                            if (fullRestart) launchQqClient()
+                            logCommandExecutor()
+                            ensureForceBindAvailable()
+                            if (fullRestart) {
+                                submitAsync {
+                                    runCatching { agent.web.WebUiServer.stop(); agent.web.WebUiServer.start() }
+                                }
+                            }
+                            log_info(if (fullRestart) "HuHoBot 完整重载已提交；图片资源继续在后台准备" else "HuHoBot 配置已重载；图片资源继续在后台准备")
+                        } catch (error: Throwable) {
+                            log_error("重载提交失败，保留当前运行状态：${error.message}")
+                        } finally {
+                            // activated 只有在 activateReload() 真正换掉内存快照后才为 true：
+                            // 后续的附属初始化即使失败，配置本身也已经生效，不能对保存方报失败。
+                            reloadGate.settle(round, activated)
+                            finishReloadQueue()
                         }
-                        log_info(if (fullRestart) "HuHoBot 完整重载已提交；图片资源继续在后台准备" else "HuHoBot 配置已重载；图片资源继续在后台准备")
-                    } catch (error: Throwable) {
-                        log_error("重载提交失败，保留当前运行状态：${error.message}")
-                    } finally {
-                        finishReloadQueue()
-                    }
-                })
+                    })
+                }.onFailure {
+                    log_error("无法提交主线程重载任务：${it.message}")
+                    reloadGate.settle(round, false)
+                    finishReloadQueue()
+                }
             }
         } catch (error: Throwable) {
-            reloadBusy.set(false)
+            // 本轮没能提交出去：先放掉自己这个等待者，别让 HTTP 线程空等到 30 秒。
+            waiter?.complete(false)
+            // 执行器已关闭时其他在途等待者也等不到结算，一并放行。
+            if (error is java.util.concurrent.RejectedExecutionException) reloadGate.cancelAll()
             log_error("无法提交后台重载：${error.message}")
+            finishReloadQueue()
         }
     }
 
     private fun finishReloadQueue() {
-        reloadBusy.set(false)
-        if (stopping || !reloadQueued.compareAndSet(true, false)) return
-        val full = fullRestartQueued.getAndSet(false)
-        if (FoliaScheduler.isGlobalThread()) requestConfigReload(full)
-        else runCatching { FoliaScheduler.runNow(this, Runnable { if (!stopping) requestConfigReload(full) }) }
+        // 与 requestConfigReload 抢同一把锁：要么本次请求先设上合并标记（本轮一定会再跑一轮），
+        // 要么这里先放开 busy（本次请求直接开跑），不存在两边都以为对方会处理的窗口。
+        val next = synchronized(reloadLock) {
+            val queued = reloadQueued.compareAndSet(true, false)
+            val full = fullRestartQueued.getAndSet(false)
+            reloadBusy.set(false)
+            if (stopping || !queued) null else full
+        } ?: return
+        if (FoliaScheduler.isGlobalThread()) requestConfigReload(next)
+        else runCatching { FoliaScheduler.runNow(this, Runnable { if (!stopping) requestConfigReload(next) }) }
     }
 
     private fun initializeInventoryRendererAsync() {
@@ -1197,7 +1253,19 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getCustomCommands(): List<CustomCommandDetail> = configManager.customCommands()
     override fun getBotName(): String = configManager.botName()
     override fun getServerName(): String = configManager.serverName()
-    override fun getPlatform(): String = "Spigot"
+    /** Paper 系 API 存在即视为 Paper；Folia 同样带这些类，但已在 [getPlatform] 里先分支处理。 */
+    private val isPaperServer by lazy {
+        runCatching { Class.forName("com.destroystokyo.paper.PaperConfig") }.isSuccess ||
+            runCatching { Class.forName("io.papermc.paper.configuration.Configuration") }.isSuccess
+    }
+
+    // 报告实际运行平台：Folia 与混合端的调度语义完全不同，只写死 "Spigot" 会让 /hb info 误导排查。
+    override fun getPlatform(): String = when (FoliaScheduler.mode()) {
+        ServerMode.FOLIA -> "Folia"
+        ServerMode.HYBRID -> "Folia (Hybrid)"
+        // 不用 server.name：纯 Spigot 下它返回 CraftBukkit，反而偏离原有显示。
+        ServerMode.PAPER -> if (isPaperServer) "Paper" else "Spigot"
+    }
     override fun getPluginVersion(): String = description.version
     override fun getServerVersion(): String = server.version
 
@@ -1551,20 +1619,23 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun applyWebUiConfigChanges(changes: JSONObject): Boolean {
         if (stopping) return false
         val snapshot = changes.entries.associate { it.key to convertJsonValue(it.value) }
-        val result = java.util.concurrent.CompletableFuture<Boolean>()
+        // 主线程调用方只拿“已受理”；HTTP / 扫码线程必须等到新快照真正切进内存，
+        // 否则它紧接着读配置会读到旧值，表现为“第一次保存静默失效”。
+        val waiter = if (FoliaScheduler.isTickThread()) null else CompletableFuture<Boolean>()
         return try {
             reloadExecutor.execute {
                 try {
                     configManager.updateFile(snapshot)
-                    requestConfigReload(false)
-                    result.complete(true)
+                    requestConfigReload(false, waiter)
                 } catch (error: Exception) {
                     log_error("WebUI 保存配置失败，原配置保留：${error.message}")
-                    result.complete(false)
+                    waiter?.complete(false)
                 }
             }
-            // A Minecraft caller receives acceptance; HTTP/QR callers can await durable persistence off-thread.
-            if (FoliaScheduler.isTickThread()) true else result.get(30, java.util.concurrent.TimeUnit.SECONDS)
+            waiter?.get(30, java.util.concurrent.TimeUnit.SECONDS) ?: true
+        } catch (_: java.util.concurrent.TimeoutException) {
+            log_error("等待配置重载超时，保存结果未知，请查看控制台重载日志")
+            false
         } catch (error: Exception) {
             log_error("无法提交配置后台保存：${error.message}")
             false

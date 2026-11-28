@@ -140,7 +140,7 @@ class AgentApiClient(
         val url = baseUrl.trimEnd('/') + "/chat/completions"
         val timeoutMillis = timeoutSeconds.coerceIn(30, 600) * 1000
         val connection = try {
-            (URL(url).openConnection() as HttpURLConnection).apply {
+            (URL(url).openConnection(ProxySupport.currentProxy()) as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 15_000

@@ -37,14 +37,15 @@ object JoinApproveManager {
     fun start() {
         val plugin = BotShared.getPluginOrNull() ?: return
         if (!plugin.isJoinApproveEnabled() || timerStarted || platformDisabled) return
-        val interval = plugin.getJoinApproveIntervalSeconds().toLong().coerceIn(10, 600) * 1000
+        // submitTimer 的单位是 tick（20 tick = 1 秒）
+        val interval = plugin.getJoinApproveIntervalSeconds().toLong().coerceIn(10, 600) * 20
         timerStarted = true
         timerHandle = plugin.submitTimer(interval, interval) {
             if (!plugin.isJoinApproveEnabled()) return@submitTimer
             if (platformDisabled) return@submitTimer
             pollOnce()
         }
-        plugin.log_info("入群自动审批已启用（每 ${interval / 1000} 秒轮询一次）")
+        plugin.log_info("入群自动审批已启用（每 ${interval / 20} 秒轮询一次）")
     }
 
     fun stop() {

@@ -246,7 +246,7 @@ object TtsManager {
     /** 调用 chat/completions，只取回音频 Base64 字节数组，不落盘。 */
     private fun fetchAudioBytes(body: JSONObject): ByteArray? {
         if (apiKey().isBlank()) return null
-        val http: HttpURLConnection = URL("${baseUrl()}/chat/completions").openConnection() as HttpURLConnection
+        val http: HttpURLConnection = URL("${baseUrl()}/chat/completions").openConnection(ProxySupport.currentProxy()) as HttpURLConnection
         try {
             http.requestMethod = "POST"
             http.connectTimeout = 10_000

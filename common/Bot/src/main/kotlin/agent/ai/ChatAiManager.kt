@@ -47,6 +47,8 @@ object ChatAiManager {
             plugin.log_warning("聊天 AI 已收到消息但配置不完整（chat-ai.enabled/base-url/api-key），本次未处理")
             return false
         }
+        // 新一轮对话：重置该群的 TTS 每轮次数
+        TtsManager.beginTurn(groupOpenId)
         var text = content.trim()
         val trigger = plugin.getChatAiTrigger().trim()
         if (trigger.isNotEmpty()) {

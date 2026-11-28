@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.0.0
+
+### 新增
+- **Folia 支持**：运行期按类探测判定 Paper / Folia，所有调度统一走 `FoliaScheduler`；`plugin.yml` 声明 `folia-supported: true`，可用 `compatibility.server-mode: auto/paper/folia/hybrid` 强制指定模式。
+- `/hb info`、服务器状态通知的 `{platform}` 占位符与 AI Agent 上下文中的平台名改为报告真实运行平台（`Paper` / `Spigot` / `Folia` / `Folia (Hybrid)`），不再固定显示 `Spigot`。
+
+### 修复
+- 修复网页配置 UI 点「保存更改」第一次静默失效、改动全部不生效，必须再设一遍、再点一次才能保存的问题：保存请求现在会等到新配置真正切进内存（重载轮次完成）才返回成功，页面随后重读的就是新值。
+- 修复配置升级在 CRLF 行尾的 `config.yml` 上重复写入 `config-version` 键、导致启动抛「配置重复键」的问题。
+
+### 其他
+- 版本号统一为 2.0.0。
+- 移除已废弃的 `addon/` 引擎构建残留（脚本扩展引擎自 v1.24 起随主包内嵌）。
+
 ## v1.24
 
 ### 新增

@@ -1,6 +1,7 @@
 package agent.tasks
 
 import agent.provider.BotShared
+import agent.events.commands.CommandBlacklistGuard
 import agent.QClient
 import agent.state.SimpleYaml
 import java.io.File
@@ -119,19 +120,22 @@ object TimedTaskManager {
 
     fun all(): List<Task> = tasks.toList()
 
+    /** 统一序列化格式：远端必须有 name/cron|interval-seconds 等键供 loadTasks 读回。 */
+    private fun Task.toMap(): Map<String, Any?> {
+        val m = linkedMapOf<String, Any?>("name" to name)
+        if (cron != null) m["cron"] = cron else m["interval-seconds"] = intervalSeconds
+        m["group"] = group
+        if (message.isNotBlank()) m["message"] = message
+        if (command.isNotBlank()) m["command"] = command
+        return m
+    }
+
     /** Agent 工具入口：写回文件并热更新。 */
     fun upsert(task: Task): Boolean {
         val f = file ?: return false
         val existing = all().filterNot { it.name.equals(task.name, ignoreCase = true) } + task
         val root = linkedMapOf<String, Any?>(
-            "tasks" to existing.map {
-                val m = linkedMapOf<String, Any?>("name" to it.name)
-                if (it.cron != null) m["cron"] = it.cron else m["interval-seconds"] = it.intervalSeconds
-                m["group"] = it.group
-                if (it.message.isNotBlank()) m["message"] = it.message
-                if (it.command.isNotBlank()) m["command"] = it.command
-                m
-            }
+            "tasks" to existing.map { it.toMap() }
         )
         SimpleYaml.write(
             f, root,
@@ -145,7 +149,7 @@ object TimedTaskManager {
         val f = file ?: return false
         val remaining = all().filterNot { it.name.equals(name, ignoreCase = true) }
         if (remaining.size == tasks.size) return false
-        val root = linkedMapOf<String, Any?>("tasks" to remaining)
+        val root = linkedMapOf<String, Any?>("tasks" to remaining.map { it.toMap() })
         SimpleYaml.write(f, root)
         reload()
         return true
@@ -158,7 +162,8 @@ object TimedTaskManager {
         val plugin = BotShared.getPluginOrNull() ?: run { timerRunning = false; return }
         var lastMinuteKey = ""
         val intervalTicker = mutableListOf<Pair<String, Long>>() // name -> 下次执行时间戳
-        timerHandle = plugin.submitTimer(30_000L, 30_000L) {
+        // submitTimer 的单位是 tick（20 tick = 1 秒），30 秒 = 600 tick
+        timerHandle = plugin.submitTimer(600L, 600L) {
             if (tasks.isEmpty()) return@submitTimer
             val now = System.currentTimeMillis()
             // cron 任务：每分钟检查一次
@@ -192,8 +197,12 @@ object TimedTaskManager {
         val plugin = BotShared.getPluginOrNull() ?: return
         try {
             if (task.command.isNotBlank()) {
-                plugin.log_info("定时任务「${task.name}」执行命令: ${task.command}")
-                plugin.sendCommand(task.command)
+                if (CommandBlacklistGuard.isBlocked(plugin, task.command)) {
+                    plugin.log_warning("定时任务「${task.name}」命令被黑名单拦截: ${task.command}")
+                } else {
+                    plugin.log_info("定时任务「${task.name}」执行命令: ${task.command}")
+                    plugin.sendCommand(task.command)
+                }
             }
             if (task.message.isNotBlank()) {
                 val groups = if (task.group.isNotBlank()) listOf(task.group) else plugin.getGroupOpenIdList()

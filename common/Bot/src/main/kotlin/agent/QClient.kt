@@ -93,7 +93,9 @@ object QClient {
     private fun scheduleGroupPanelsSyncRetry() {
         if (groupPanelsSyncRetry != null) return
         var attempts = 0
-        groupPanelsSyncRetry = BotShared.getPlugin().submitTimer(GROUP_PANELS_SYNC_RETRY_MILLIS, GROUP_PANELS_SYNC_RETRY_MILLIS) {
+        // submitTimer 的单位是 tick（20 tick = 1 秒）
+        val retryTicks = GROUP_PANELS_SYNC_RETRY_MILLIS / 50L
+        groupPanelsSyncRetry = BotShared.getPlugin().submitTimer(retryTicks, retryTicks) {
             if (!groupPanelsSyncPending) return@submitTimer
             attempts++
             if (isQqAuthenticated()) {

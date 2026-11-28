@@ -60,6 +60,8 @@ object AgentManager {
         val groupOpenId = event.metadata?.getString("group_openid")
             ?: event.groupOpenId
             ?: event.groupId
+        // 新一轮用户任务：重置该群的 TTS 每轮次数
+        TtsManager.beginTurn(groupOpenId)
         val requestUserId = event.sender?.openid ?: event.sender?.id ?: ""
 
         // 提取 @提及的 member_openid → 用户名映射：喂给 AI 用 openid，显示用用户名
@@ -377,6 +379,13 @@ object AgentManager {
 
                     AgentTools.TOOL_CREATE_TIMED_TASK,
                     AgentTools.TOOL_DELETE_TIMED_TASK -> {
+                        // 带命令的定时任务与 run_command 同等危险，MANUAL 模式下必须审批
+                        val commandArg = query.getString("command").orEmpty().trim()
+                        if (functionName == AgentTools.TOOL_CREATE_TIMED_TASK && commandArg.isNotBlank() &&
+                            config.commandMode == AgentCommandMode.MANUAL) {
+                            requestToolApproval(plugin, session, toolCallId, functionName, query)
+                            return
+                        }
                         val text = AgentTools.executeTimedTaskTool(functionName, query)
                         session.messages.add(toolMessage(toolCallId, text))
                         showFetchResult(plugin, session, AgentTools.ToolResult("定时任务", text))
@@ -556,6 +565,8 @@ object AgentManager {
             AgentTools.TOOL_DELETE_AUTO_APPROVE_POLICY -> "删除入群自动审批策略 ${query.getString("strategy_id") ?: "?"}"
             AgentTools.TOOL_EXECUTE_AUTO_APPROVE_POLICY -> "执行入群自动审批策略 ${query.getString("strategy_id") ?: "?"}"
             AgentTools.TOOL_UPDATE_WHITELIST_USERS -> "修改自动审批白名单"
+            AgentTools.TOOL_CREATE_TIMED_TASK -> "创建定时任务并执行命令：${query.getString("command").orEmpty()}"
+            AgentTools.TOOL_DELETE_TIMED_TASK -> "删除定时任务：${query.getString("name").orEmpty()}"
             else -> "执行群管理操作 $toolName"
         }
     }
@@ -568,6 +579,11 @@ object AgentManager {
         functionName: String,
         query: JSONObject
     ) {
+        // 定时任务不依赖 QQ 群管理 API，审批通过后直接走同一入口
+        if (functionName == AgentTools.TOOL_CREATE_TIMED_TASK || functionName == AgentTools.TOOL_DELETE_TIMED_TASK) {
+            session.messages.add(toolMessage(toolCallId, AgentTools.executeTimedTaskTool(functionName, query)))
+            return
+        }
         val starter = QClient.getStarter()
         if (starter == null) {
             session.messages.add(toolMessage(toolCallId, "QQ Bot 未启动，无法调用群管理 API。"))

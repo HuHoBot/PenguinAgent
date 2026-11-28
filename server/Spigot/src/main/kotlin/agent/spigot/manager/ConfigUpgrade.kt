@@ -70,6 +70,19 @@ object ConfigUpgrade {
 
     private fun indentAt(line: String): Int = line.takeWhile { it == ' ' }.length
 
+    /**
+     * All line-oriented parsing below assumes LF. Windows-authored config files are CRLF, and a
+     * trailing \r makes whole-line anchors such as `^key: value$` miss, which silently produced a
+     * duplicate `config-version`. Normalise on the way in and restore the author's endings on the way out.
+     */
+    private fun splitEol(text: String): Pair<String, String> {
+        val eol = if (text.contains("\r\n")) "\r\n" else "\n"
+        return text.replace("\r\n", "\n").replace('\r', '\n') to eol
+    }
+
+    private fun withEol(text: String, eol: String): String =
+        if (eol == "\n") text else text.replace("\n", eol)
+
     /** Return the source key plus its adjacent documentation comments and complete value block. */
     private fun sourceBlock(lines: List<String>, field: Field): List<String> {
         val keyLine = field.keyLine.coerceIn(0, lines.lastIndex)
@@ -229,6 +242,12 @@ object ConfigUpgrade {
     }
 
     fun transform(raw: String, defaults: String): String {
+        val (rawLf, eol) = splitEol(raw)
+        val (defaultsLf, _) = splitEol(defaults)
+        return withEol(transformLf(rawLf, defaultsLf), eol)
+    }
+
+    private fun transformLf(raw: String, defaults: String): String {
         // Protect only Minecraft colour prefixes. All other syntax errors fail closed before any write.
         val safeRaw = quoteServerName(raw)
         val current = document(safeRaw)
@@ -247,6 +266,11 @@ object ConfigUpgrade {
 
     /** Patch only requested value spans; all other text and comments remain byte-for-byte intact. */
     fun patch(raw: String, changes: Map<String, Any?>): String {
+        val (rawLf, eol) = splitEol(raw)
+        return withEol(patchLf(rawLf, changes), eol)
+    }
+
+    private fun patchLf(raw: String, changes: Map<String, Any?>): String {
         var text = quoteServerName(raw)
         for ((path, value) in changes) {
             require(path.isNotBlank() && path.split('.').all { it.isNotBlank() }) { "配置路径无效：$path" }

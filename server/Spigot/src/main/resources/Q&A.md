@@ -1,4 +1,4 @@
-# HuHoBot Penguin 1.24 配置与使用完整手册
+# HuHoBot Penguin 2.0.0 配置与使用完整手册
 
 本手册面向从零开始搭建与维护服务器的管理员，涵盖 config.yml 的每一个配置项、每个模块的作用、默认值、取值范围、常见问题与排错方法。
 本文件由插件首次启动生成；如你修改了它，插件会保留你的版本，并把新版本写为 Q&A.md.new 放在旁边，不会覆盖你的编辑。
@@ -23,7 +23,7 @@
 ## 1. 从零开服速查
 
 1. 准备 Java 17 或更高版本的服务器核心（Paper、Purpur、Leaf、Folia 等均可）。
-2. 把 HuHoBot-Penguin-1.24.jar 放入服务器 plugins/ 目录，启动一次服务器。
+2. 把 HuHoBot-Penguin-2.0.0.jar 放入服务器 plugins/ 目录，启动一次服务器。
 3. 确认生成 plugins/HuHoBotPenguin/ 目录，其中包含 config.yml、data/ 等。
 4. 在 QQ 开放平台创建机器人，取得 AppID 与 Secret，填入 config.yml 的 bot 段；也可留空，启动后在控制台或 WebUI 扫码授权。
 5. 把机器人拉进要管理的 QQ 群，群 openid 可留空（首次收消息会自动收录），或手动填入 bot.groups。
@@ -709,13 +709,13 @@ HuHoBot 扩展支持以下语言：
 
 ## 10. 版本验证与生产环境注意事项
 
-- 1.24 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
+- 2.0.0 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
 - 生产环境下 QQ 群真实投递、图片发送、撤回需要你自己的凭据与群权限验证；测试群 OpenID 无效时，请在群里 @ 机器人或提供有效群 ID。
 - PR 不会提交到上游 master，而是在 fork 分支 v1.24-community 上等待合并；用户本地验证通过后再提供 GitHub 密钥进行 PR 提交。
 
 ---
 
-> 本手册由 HuHoBot Penguin 1.24 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
+> 本手册由 HuHoBot Penguin 2.0.0 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
 
 ---
 
@@ -961,13 +961,13 @@ Bird.onCommand('welcome', function(sender) {
 
 ## 10. 版本验证与生产环境注意事项
 
-- 1.24 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
+- 2.0.0 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
 - 生产环境下 QQ 群真实投递、图片发送、撤回需要你自己的凭据与群权限验证；测试群 OpenID 无效时，请在群里 @ 机器人或提供有效群 ID。
 - PR 不会提交到上游 master，而是在 fork 分支 v1.24-community 上等待合并；用户本地验证通过后再提供 GitHub 密钥进行 PR 提交。
 
 ---
 
-> 本手册由 HuHoBot Penguin 1.24 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
+> 本手册由 HuHoBot Penguin 2.0.0 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
 
 
 ---
@@ -1075,4 +1075,5 @@ Agent 和聊天 AI 都支持：
 ## 新增：绑定验证码防爆破
 
 同一个 QQ 用户（或游戏内同一玩家）在 10 分钟内连续输错验证码 5 次，会被临时锁定 15 分钟，期间提示「验证码错误次数过多，请 X 分钟后再试」。验证成功后自动清除失败记录。
+
 

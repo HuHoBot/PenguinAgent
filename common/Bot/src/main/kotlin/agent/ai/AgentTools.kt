@@ -1,6 +1,7 @@
 package agent.ai
 
 import agent.HuHoBot
+import agent.events.commands.CommandBlacklistGuard
 import agent.provider.BotShared
 import com.alibaba.fastjson.JSON
 import com.alibaba.fastjson.JSONArray
@@ -541,6 +542,13 @@ object AgentTools {
         val message = args.getString("message").orEmpty()
         val command = args.getString("command").orEmpty()
         if (message.isBlank() && command.isBlank()) return "message 与 command 至少提供一个"
+        // 与 run_command 一致：定时任务里的命令同样受黑名单约束
+        if (command.isNotBlank()) {
+            val plugin = BotShared.getPluginOrNull()
+            if (plugin != null && CommandBlacklistGuard.isBlocked(plugin, command)) {
+                return "此命令已被管理员禁止执行（黑名单）：$command"
+            }
+        }
         val ok = agent.tasks.TimedTaskManager.upsert(
             agent.tasks.TimedTaskManager.Task(
                 name = taskName, cron = cron, intervalSeconds = interval,

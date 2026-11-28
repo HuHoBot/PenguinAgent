@@ -3,8 +3,9 @@ version: '@version@'
 
 main: agent.spigot.HuHoBotSpigot
 api-version: '1.18'
-# Folia 支持需手动开启：默认不声明；开启后由运行期检测决定调度方式。
-folia-supported: false
+# Folia 支持：已开启。加载后由运行期检测（ServerMode）决定调度方式，
+# 可用 compatibility.server-mode 强制指定 auto/paper/folia/hybrid。
+folia-supported: true
 foiladebug: false
 softdepend: [PlaceholderAPI, ViaVersion, LuckPerms, Vault, TAB, SkinsRestorer, ChangeSkin]
 

@@ -137,6 +137,14 @@ public class HookAuth {
                 writeResponse(exchange, 403, "{}");
                 return;
             }
+            // 拒绝过期签名，避免去重窗口过后重放已截获的报文
+            long tsSeconds;
+            try { tsSeconds = Long.parseLong(ts); }
+            catch (NumberFormatException invalid) { writeResponse(exchange, 403, "{}"); return; }
+            if (Math.abs(System.currentTimeMillis() / 1000L - tsSeconds) > 300L) {
+                writeResponse(exchange, 403, "{}");
+                return;
+            }
             String declared = exchange.getRequestHeaders().getFirst("Content-Length");
             if (declared != null) {
                 long size;

@@ -19,7 +19,7 @@ import kotlin.test.assertTrue
 class WebhookValidationTest {
     private val secret = "local-fixture-key"
     private val key = Ed25519PrivateKeyParameters(secret.repeat(2).toByteArray(), 0)
-    private val time = "1795171200"
+    private val time = (System.currentTimeMillis() / 1000L).toString()
     private fun sign(value: ByteArray): String {
         val signer = Ed25519Signer().apply { init(true, key); update(value, 0, value.size) }
         return Hex.toHexString(signer.generateSignature())
@@ -91,6 +91,17 @@ class WebhookValidationTest {
         val data = """{ "op": 0, "id": "retry-me", "t": "LOCAL_FIXTURE", "d": {} }""".toByteArray()
         repeat(4) { assertEquals(200, request(hook, data).first) }
         assertEquals(1, n.get())
+    }
+    @Test fun expiredTimestampIsRejectedEvenWithValidSignature() = scoped { hook, n ->
+        val data = """{"op":0,"t":"LOCAL_FIXTURE","d":{}}""".toByteArray()
+        val oldTs = (System.currentTimeMillis() / 1000L - 3600L).toString()
+        val con = URL("http://127.0.0.1:${hook.httpServer.address.port}/fixture").openConnection() as HttpURLConnection
+        con.requestMethod = "POST"; con.doOutput = true
+        con.setRequestProperty("X-Signature-Timestamp", oldTs)
+        con.setRequestProperty("X-Signature-Ed25519", sign(oldTs.toByteArray() + data))
+        con.setFixedLengthStreamingMode(data.size)
+        try { con.outputStream.use { it.write(data) }; assertEquals(403, con.responseCode) } finally { con.disconnect() }
+        assertEquals(0, n.get())
     }
     @Test fun invalidSignatureCannotDispatchEvenWhenPayloadIsOtherwiseValid() = scoped { hook,n ->
         val data="""{"op":0,"id":"forged","t":"LOCAL_FIXTURE","d":{}}""".toByteArray()
