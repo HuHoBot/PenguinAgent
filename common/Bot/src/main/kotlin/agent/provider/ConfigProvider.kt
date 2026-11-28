@@ -90,6 +90,38 @@ interface ConfigProvider {
     fun isModerationAutoRecallEnabled(): Boolean = false
     /** Explicitly disables built-in words. This is intentionally off by default. */
     fun isModerationAllowNone(): Boolean = false
+
+    /** 违禁词命中后是否发送拦截提示；false=只撤回不打扰群。 */
+    fun isModerationNotifyUserEnabled(): Boolean = false
+
+    /** AI 长期记忆开关（存储在 data/agent-memory 目录，YAML 文件）。 */
+    fun isAgentMemoryEnabled(): Boolean = true
+
+    /** 「我的绑定」个人卡片图开关。 */
+    fun isBindingCardEnabled(): Boolean = true
+
+    /** 每日群报开关（默认关闭）。 */
+    fun isDailyReportEnabled(): Boolean = false
+
+    /** 每日群报发送时间（HH:mm）。 */
+    fun getDailyReportTime(): String = "08:00"
+
+    /** 中心化链接上报开关。 */
+    fun isLinkEnabled(): Boolean = false
+    /** 平台地址。 */
+    fun getLinkBaseUrl(): String = ""
+    /** 服务器 key。 */
+    fun getLinkServerKey(): String = ""
+    /** 中心化 WebUI 登录名（哈希后参与鉴权）。 */
+    fun getLinkWebuiUser(): String = ""
+    /** 中心化 WebUI 密码（只传哈希）。 */
+    fun getLinkWebuiPass(): String = ""
+
+    /** 每个群最多保留的记忆条数。 */
+    fun getAgentMemoryMaxItems(): Int = 200
+
+    /** AI 接口自定义请求头。 */
+    fun getAgentExtraHeaders(): Map<String, String> = emptyMap()
     fun getSensitiveWords(): List<String> {
         val directories =
             listOfNotNull(getDataDirectory()?.resolve("sensitive-words"), getConfigFile()?.parentFile?.resolve("sensitive-words"))

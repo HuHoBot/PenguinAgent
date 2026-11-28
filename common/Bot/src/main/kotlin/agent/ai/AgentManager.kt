@@ -96,7 +96,7 @@ object AgentManager {
             // 复用前必须复位，否则新任务会在 runLoop 入口被立刻判定为"已停止"而直接结束。
             session.stopped = false
             session.memberNames.putAll(mentionMapValues(event))
-            session.messages.add(userMessage("请帮我：$fullTask"))
+            session.messages.add(userMessage("请帮我：" + AiContentGuard.maskInbound(plugin, fullTask)))
         } else {
             session = AgentSession(UUID.randomUUID().toString(), groupOpenId, requestUserId, fullTask)
             session.memberNames.putAll(mentionMapValues(event))
@@ -126,7 +126,7 @@ object AgentManager {
                     "   - 禁止询问用户 group_openid 或 member_openid。" +
                     (if (guide.isNotEmpty()) "\n\n以下是 Minecraft 命令语法速查（完整内容通过 load_skill 获取）：\n$guide" else "")
             ))
-            session.messages.add(userMessage("请帮我：$fullTask"))
+            session.messages.add(userMessage("请帮我：" + AiContentGuard.maskInbound(plugin, fullTask)))
         }
 
         sendGroupMessage(event, "已收到任务，AI 助手开始处理…")
@@ -194,10 +194,10 @@ object AgentManager {
         // 深度思考与思考引导互斥，开启思考引导后深度思考相关设置一律不生效
         val client = if (config.effectiveThink) {
             AgentApiClient(config.baseUrl, config.apiKey, config.model, config.thinkLevel, config.thinkParam,
-                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds)
+                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds, extraHeaders = config.extraHeaders)
         } else {
             AgentApiClient(config.baseUrl, config.apiKey, config.model,
-                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds)
+                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds, extraHeaders = config.extraHeaders)
         }
         val tools = filterAllowedTools(AgentTools.buildTools(), config.allowedTools)
 
@@ -400,6 +400,28 @@ object AgentManager {
                             )
                             SearchProvider.summarize(results)
                         }
+                        session.messages.add(toolMessage(toolCallId, text))
+                    }
+
+                    AgentTools.TOOL_SAVE_MEMORY -> {
+                        val content0 = query.getString("content")?.trim().orEmpty()
+                        val ok = if (content0.isEmpty()) false else MemoryStore.add(session.groupOpenId, content0)
+                        session.messages.add(toolMessage(toolCallId, if (ok) "已保存到本群长期记忆" else "保存失败（内容为空或已存在）"))
+                    }
+
+                    AgentTools.TOOL_RECALL_MEMORY -> {
+                        val kw = query.getString("keyword")?.trim().orEmpty()
+                        val items = if (kw.isEmpty()) MemoryStore.list(session.groupOpenId).takeLast(20)
+                            else MemoryStore.search(session.groupOpenId, kw).takeLast(20)
+                        val text = if (items.isEmpty()) "没有匹配的长期记忆"
+                        else items.mapIndexed { i, e -> "${i + 1}. ${e.text}" }.joinToString("\n")
+                        session.messages.add(toolMessage(toolCallId, text))
+                    }
+
+                    AgentTools.TOOL_LIST_MEMORY -> {
+                        val items = MemoryStore.list(session.groupOpenId).takeLast(30)
+                        val text = if (items.isEmpty()) "本群暂无长期记忆"
+                        else items.mapIndexed { i, e -> "${i + 1}. ${e.text}" }.joinToString("\n")
                         session.messages.add(toolMessage(toolCallId, text))
                     }
 
@@ -864,7 +886,10 @@ object AgentManager {
 
     private fun sendToGroup(plugin: HuHoBot, session: AgentSession, content: String) {
         if (session.stopped || content.isBlank()) return
-        splitMessages(content).forEach { chunk ->
+        // 出站违禁词过滤：正文命中替换成 *原词* 后再发群（工具调用参数不经过此路径）。
+        val (filtered, hits) = AiContentGuard.filterOutbound(plugin, content)
+        if (hits.isNotEmpty()) plugin.log_info("Agent 回复命中违禁词已掩蔽：${hits.joinToString("、")}")
+        splitMessages(filtered).forEach { chunk ->
             if (session.stopped) return
             plugin.sendMarkdownToGroup(session.groupOpenId, chunk)
         }
