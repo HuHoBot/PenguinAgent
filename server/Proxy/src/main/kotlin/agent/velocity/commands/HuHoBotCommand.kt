@@ -22,6 +22,7 @@ class HuHoBotCommand(private val plugin: HuHoBotVelocity) : SimpleCommand {
             }
 
             "redis" -> executeRedis(source, args)
+            "manage" -> agent.remote.RemoteManagement.sendTemporaryLink(plugin,args.getOrNull(1)?:"primary") {source.sendAsync(it)}
             "webpanel" -> WebPanelCommands.webpanel(plugin) { message -> source.sendAsync(message) }
             "config" -> WebPanelCommands.apply(plugin, args.getOrNull(1)?.trim().orEmpty()) { message ->
                 source.sendAsync(message)

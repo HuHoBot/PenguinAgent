@@ -1,5 +1,7 @@
 name: HuHoBotPenguin
 version: '@version@'
+description: QQ 群服互通、富媒体与 TTS、聊天 AI 与 Agent、独立安全多服务器管理
+contributors: [MOCG3D]
 
 main: agent.spigot.HuHoBotSpigot
 api-version: '1.18'

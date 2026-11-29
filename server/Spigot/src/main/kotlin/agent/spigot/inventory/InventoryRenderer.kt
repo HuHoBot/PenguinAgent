@@ -410,6 +410,20 @@ object InventoryRenderer {
         graphics.fillRect(x, y, (width * remaining).toInt(), 6)
     }
 
+    private val managementIcons = java.util.concurrent.ConcurrentHashMap<String,String>()
+    /** Native bundled icons only; management queries do not download arbitrary head textures. */
+    fun managementIcon(item: ItemStack): String? = runCatching {
+        val key=item.type.key.toString()
+        managementIcons[key]?.let { return it }
+        val image=loadTexture(item.type)?:return null
+        val bytes=java.io.ByteArrayOutputStream()
+        javax.imageio.ImageIO.write(image,"png",bytes)
+        val value="data:image/png;base64,"+java.util.Base64.getEncoder().encodeToString(bytes.toByteArray())
+        if(managementIcons.size>=256)managementIcons.clear()
+        managementIcons[key]=value
+        value
+    }.getOrNull()
+
     private fun getTexture(item: ItemStack): BufferedImage? {
         dynamicPlayerHead(item)?.let { return it }
         if (item.type == Material.LEATHER_HELMET || item.type == Material.LEATHER_CHESTPLATE ||

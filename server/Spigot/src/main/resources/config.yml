@@ -629,3 +629,25 @@ commands:
 proxy-bridge:
   # 是否启用「proxy-bridge」功能。
   enabled: false
+
+# 独立多服务器管理；与 webpanel 无关。仅连接本地明确允许的公共服务。
+# read/write/sync 分别授权；远程不能修改本节，不能扩大自己的权限。
+remote-management:
+  enabled: false
+  services:
+    primary:
+      enabled: false
+      base-url: 'https://huhobot.us.ci'
+      server-key: ''
+      permissions:
+        read: [status]
+        write: []
+        sync: [status]
+      # config 写权限还必须同时允许具体路径；不支持全局 *。
+      config-paths: [serverName, bot.name, online-list.*, inventory.*]
+      # 仅显式列出的单条指令可执行；无命令通配符。
+      command-allowlist: [list]
+      # 仅临时链接使用；已绑定账户不需要再次填写。
+      temporary-login:
+        username: ''
+        password: ''

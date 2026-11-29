@@ -260,7 +260,7 @@ const NAV_GROUPS = [
     ["安全与权限", ["admin", "binding", "whitelist", "filter-regex", "command-blacklist", "audit",
         "join-approve"]],
     ["AI 与指令", ["agent", "chat-ai", "tts", "search", "commands", "custom-commands"]],
-    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network"]],
+    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network", "remote-management"]],
 ];
 
 const GENERAL_TITLES = {

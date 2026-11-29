@@ -929,6 +929,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         }
     }.getOrElse { "不可用（${it.javaClass.simpleName}）" }
 
+    override fun remoteManagementOperation(operation: String, arguments: com.alibaba.fastjson.JSONObject): com.alibaba.fastjson.JSONObject? =
+        agent.spigot.remote.RemoteSpigotSupport.read(this,operation,arguments,::findInventorySnapshot,::formatItem,::describeItem)
+
     private fun findInventorySnapshot(playerName: String): InventorySnapshot? =
         offlineInventorySnapshots.find(playerName)
 
@@ -1607,6 +1610,21 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
                 }
             }
         }
+
+    override fun applyManagedWebUiConfigChanges(changes: JSONObject, revision: String, guard: () -> Boolean): Boolean {
+        if (stopping || FoliaScheduler.isTickThread()) return false
+        val waiter=java.util.concurrent.CompletableFuture<Boolean>()
+        return try {
+            reloadExecutor.execute {
+                try {
+                    if(agent.remote.RemoteOperations.revision(this)!=revision || !guard()) {waiter.complete(false);return@execute}
+                    configManager.updateFile(changes.entries.associate {it.key to convertJsonValue(it.value)})
+                    requestConfigReload(false,waiter)
+                } catch(_: Exception) {waiter.complete(false)}
+            }
+            waiter.get(35,java.util.concurrent.TimeUnit.SECONDS)
+        } catch(_: Exception) {false}
+    }
 
     override fun applyWebUiConfigChanges(changes: JSONObject): Boolean {
         if (stopping) return false

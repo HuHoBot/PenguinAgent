@@ -44,6 +44,40 @@ class YamlConfig(
         values = normalizeMap(loaded as? Map<*, *> ?: emptyMap<Any?, Any?>())
     }
 
+    fun webUiValues(): Map<String,Any?> = normalizeMap(values)
+    fun snapshotValues(text: String): Map<String,Any?> {
+        require(text.toByteArray(Charsets.UTF_8).size<=512*1024)
+        val loaded=Yaml().load<Any?>(text)
+        return normalizeMap(loaded as? Map<*,*>?:throw IllegalArgumentException("无效的配置快照"))
+    }
+
+
+    @Synchronized
+    fun updateWebUiValues(changes: com.alibaba.fastjson.JSONObject, expectedRevision: String?=null, guard: ()->Boolean={true}): Boolean = runCatching {
+        if(expectedRevision!=null && agent.remote.RemoteCrypto.sha256(file.readText(Charsets.UTF_8))!=expectedRevision)return false
+        if(!guard())return false
+        fun mutable(value: Any?): Any? = when(value){
+            is Map<*,*> -> value.entries.associate {it.key.toString() to mutable(it.value)}.toMutableMap()
+            is List<*> -> value.map(::mutable)
+            else -> value
+        }
+        @Suppress("UNCHECKED_CAST") val next=mutable(values) as MutableMap<String,Any?>
+        for((path,value) in changes){
+            val parts=path.split('.')
+            require(parts.all {it.isNotBlank() && it !in setOf("__proto__","prototype","constructor")})
+            var node=next
+            for(part in parts.dropLast(1)){
+                @Suppress("UNCHECKED_CAST") val child=node[part] as? MutableMap<String,Any?>
+                if(child!=null)node=child else {val created=linkedMapOf<String,Any?>();node[part]=created;node=created}
+            }
+            if(value==null)node.remove(parts.last()) else node[parts.last()]=mutable(value)
+        }
+        val text=Yaml(DumperOptions().apply {defaultFlowStyle=DumperOptions.FlowStyle.BLOCK}).dump(next)
+        agent.remote.RemoteCrypto.atomic(file,text)
+        values=normalizeMap(next)
+        true
+    }.getOrDefault(false)
+
     fun botAppId(): String = string("bot.app-id")
     fun botSecret(): String = string("bot.secret")
     fun botName(): String = string("bot.name", "HuHoBot")

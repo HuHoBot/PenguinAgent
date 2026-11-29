@@ -447,6 +447,24 @@ object WebUiSchema {
         )
     )
 
+    private val REMOTE_MANAGEMENT_SECTION = SectionSpec(
+        key = "remote-management", title = "独立多服务器管理",
+        description = "与 WebPanel 独立。只有本地明确允许的服务、读取、写入、同步功能可以被调用；远程不能修改本节。默认关闭。",
+        fields = listOf(
+            FieldSpec("remote-management.enabled", "启用独立管理", "boolean"),
+            FieldSpec("remote-management.services.primary.enabled", "允许此服务", "boolean"),
+            FieldSpec("remote-management.services.primary.base-url", "公共服务 HTTPS 地址", "text"),
+            FieldSpec("remote-management.services.primary.server-key", "服务器专属密钥", "password"),
+            FieldSpec("remote-management.services.primary.permissions.read", "允许读取", "list", "status / players / inventory / logs / chat / config / qq / backups；每行一个"),
+            FieldSpec("remote-management.services.primary.permissions.write", "允许写入", "list", "config / commands / qq / backups；默认不允许"),
+            FieldSpec("remote-management.services.primary.permissions.sync", "允许主动同步", "list", "status / performance / players / chat；与读取权限独立"),
+            FieldSpec("remote-management.services.primary.config-paths", "允许修改的配置路径", "list", "逐项允许，或 online-list.* 一类前缀；不支持全局 *。本节始终禁止远程修改。"),
+            FieldSpec("remote-management.services.primary.command-allowlist", "允许执行的指令名", "list", "只允许单条指令；不支持通配符或多行"),
+            FieldSpec("remote-management.services.primary.temporary-login.username", "临时链接用户名", "text"),
+            FieldSpec("remote-management.services.primary.temporary-login.password", "临时链接密码", "password", "至少 12 位，仅在明确启用临时访问时使用")
+        )
+    )
+
     private val WEBPANEL_SECTION = SectionSpec(
         key = "webpanel",
         title = "WebPanel",
@@ -493,6 +511,7 @@ object WebUiSchema {
         BINDING_SECTION,
         COMMAND_BLACKLIST_SECTION,
         WEBPANEL_SECTION,
+        REMOTE_MANAGEMENT_SECTION,
         DAILY_REPORT_SECTION,
         UPDATE_CHECK_SECTION,
         PLACEHOLDER_API_SECTION

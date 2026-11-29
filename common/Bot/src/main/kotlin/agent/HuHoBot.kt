@@ -137,6 +137,7 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         reloadRuntimeConfig()
         // WebUI 先启动：未配置机器人凭据时也要能打开管理页面完成扫码授权。
         WebUiServer.start()
+        agent.remote.RemoteManagement.start(this)
         launchQqClient()
         UpdateChecker.checkOnStartup(this)
     }
@@ -149,6 +150,7 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
             cancelQrAuth()
             QClient.shutdown()
         } finally {
+            agent.remote.RemoteManagement.stop()
             WebUiServer.stop()
             LoggerImpl.clearLogSink()
         }
@@ -246,6 +248,9 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
      */
     fun getWebUiConfigValues(): Map<String, Any?> = emptyMap()
 
+    /** Optional read-only, platform-specific management data. Never called on the network thread to mutate player state. */
+    fun remoteManagementOperation(operation: String, arguments: JSONObject): JSONObject? = null
+
     /** WebUI 读取指定群的可覆盖配置（与全局结构一致，返回生效值）。未实现时返回空 Map。 */
     fun getWebUiGroupConfigValues(groupId: String): Map<String, Any?> = emptyMap()
 
@@ -254,6 +259,11 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
      * 由各平台实现；未实现时返回 false。
      */
     fun applyWebUiConfigChanges(changes: JSONObject): Boolean = false
+
+    /** Revision and local authorisation are checked again at the actual commit boundary. */
+    fun applyManagedWebUiConfigChanges(changes: JSONObject,revision: String,guard: () -> Boolean): Boolean =
+        agent.remote.RemoteOperations.revision(this)==revision && guard() && applyWebUiConfigChanges(changes)
+
 
     /** WebUI 保存指定群的覆盖配置。未实现时返回 false。 */
     fun applyWebUiGroupConfigChanges(groupId: String, changes: JSONObject): Boolean = false

@@ -104,6 +104,15 @@ class HuHoBotVelocity @Inject constructor(
     override fun redisPassword(): String? = config.redisPassword()
     override fun redisChannel(): String = config.redisChannel()
     override fun getConfigFile(): File = config.file
+    override fun getWebUiConfigValues(): Map<String,Any?> = config.webUiValues()
+    override fun remoteManagementOperation(operation: String, arguments: com.alibaba.fastjson.JSONObject): com.alibaba.fastjson.JSONObject? =
+        if(operation=="backup.changes")com.alibaba.fastjson.JSONObject().apply {putAll(config.snapshotValues(arguments.getString("content")))} else null
+
+    override fun applyWebUiConfigChanges(changes: com.alibaba.fastjson.JSONObject): Boolean =
+        config.updateWebUiValues(changes).also {if(it)reloadPluginConfig()}
+    override fun applyManagedWebUiConfigChanges(changes: com.alibaba.fastjson.JSONObject,revision: String,guard: ()->Boolean): Boolean =
+        config.updateWebUiValues(changes,revision,guard).also {if(it)reloadPluginConfig()}
+
     override fun getBotAppId(): String = config.botAppId()
     override fun getBotSecret(): String = config.botSecret()
     override fun getChatFormat(): ChatFormat = config.chatFormat()

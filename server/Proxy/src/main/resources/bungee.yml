@@ -2,4 +2,4 @@ name: HuHoBotPenguin
 version: '${version}'
 main: agent.bungee.HuHoBotBungee
 author: HuoHuas001
-description: HuHoBot Penguin
+description: QQ 群服互通、集中式配置与独立安全多服务器管理

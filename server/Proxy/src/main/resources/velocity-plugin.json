@@ -2,7 +2,12 @@
   "id": "huhobot",
   "name": "HuHoBotPenguin",
   "version": "${version}",
-  "description": "HuHoBot Penguin",
-  "authors": ["HuoHuas001"],
-  "main": "agent.velocity.HuHoBotVelocity"
+  "description": "QQ 群服互通、集中式配置与独立安全多服务器管理，支持代理端链路",
+  "authors": [
+    "HuoHuas001"
+  ],
+  "main": "agent.velocity.HuHoBotVelocity",
+  "contributors": [
+    "MOCG3D"
+  ]
 }

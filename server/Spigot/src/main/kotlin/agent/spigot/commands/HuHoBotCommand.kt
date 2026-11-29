@@ -36,6 +36,7 @@ class HuHoBotCommand(private val plugin: HuHoBotSpigot) : TabExecutor {
             )
 
             "password" -> handlePassword(sender, args)
+            "manage" -> agent.remote.RemoteManagement.sendTemporaryLink(plugin,args.getOrNull(1)?:"primary") {sender.sendMessage(it)}
             "webpanel" -> handleWebPanel(sender)
             "config" -> handleConfig(sender, args)
             "scripts" -> handleScripts(sender, args)
