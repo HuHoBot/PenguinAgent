@@ -1,4 +1,4 @@
-# HuHoBot Penguin 2.0.0 配置与使用完整手册
+# HuHoBot Penguin 2.1.0 配置与使用完整手册
 
 本手册面向从零开始搭建与维护服务器的管理员，涵盖 config.yml 的每一个配置项、每个模块的作用、默认值、取值范围、常见问题与排错方法。
 本文件由插件首次启动生成；如你修改了它，插件会保留你的版本，并把新版本写为 Q&A.md.new 放在旁边，不会覆盖你的编辑。
@@ -23,7 +23,7 @@
 ## 1. 从零开服速查
 
 1. 准备 Java 17 或更高版本的服务器核心（Paper、Purpur、Leaf、Folia 等均可）。
-2. 把 HuHoBot-Penguin-2.0.0.jar 放入服务器 plugins/ 目录，启动一次服务器。
+2. 把 HuHoBot-Penguin-2.1.0.jar 放入服务器 plugins/ 目录，启动一次服务器。
 3. 确认生成 plugins/HuHoBotPenguin/ 目录，其中包含 config.yml、data/ 等。
 4. 在 QQ 开放平台创建机器人，取得 AppID 与 Secret，填入 config.yml 的 bot 段；也可留空，启动后在控制台或 WebUI 扫码授权。
 5. 把机器人拉进要管理的 QQ 群，群 openid 可留空（首次收消息会自动收录），或手动填入 bot.groups。
@@ -713,13 +713,13 @@ HuHoBot 扩展支持以下语言：
 
 ## 10. 版本验证与生产环境注意事项
 
-- 2.0.0 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
+- 2.1.0 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
 - 生产环境下 QQ 群真实投递、图片发送、撤回需要你自己的凭据与群权限验证；测试群 OpenID 无效时，请在群里 @ 机器人或提供有效群 ID。
 - PR 不会提交到上游 master，而是在 fork 分支 v1.24-community 上等待合并；用户本地验证通过后再提供 GitHub 密钥进行 PR 提交。
 
 ---
 
-> 本手册由 HuHoBot Penguin 2.0.0 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
+> 本手册由 HuHoBot Penguin 2.1.0 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
 
 ---
 
@@ -965,13 +965,13 @@ Bird.onCommand('welcome', function(sender) {
 
 ## 10. 版本验证与生产环境注意事项
 
-- 2.0.0 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
+- 2.1.0 主包已通过全部组件/回归测试、打包 JS 回调烟测，并完成 Paper 1.18.2/1.20.6/1.21.11、Folia 1.21.11 以及 Velocity/Waterfall/BungeeCord 的启动、重载与指令路由回归。
 - 生产环境下 QQ 群真实投递、图片发送、撤回需要你自己的凭据与群权限验证；测试群 OpenID 无效时，请在群里 @ 机器人或提供有效群 ID。
 - PR 不会提交到上游 master，而是在 fork 分支 v1.24-community 上等待合并；用户本地验证通过后再提供 GitHub 密钥进行 PR 提交。
 
 ---
 
-> 本手册由 HuHoBot Penguin 2.0.0 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
+> 本手册由 HuHoBot Penguin 2.1.0 自动生成。如有配置项未在此处覆盖，请以 config.yml 项上方的中文注释为准，或联系插件开发者。
 
 
 ---
@@ -1034,26 +1034,6 @@ Agent 和聊天 AI 都支持：
 - **深度思考**：`agent.think`（原生推理）或 `agent.think-guide`（提示词模拟），二者互斥。
 - **联网搜索**：Agent 用 `agent.search.provider`，聊天 AI 用 `chat-ai.search.provider`；都留空时回退到全局 `search.provider`。服务商只需填 API key。
 
-
----
-
-## 新增：中心化链接（link），接 huhobot.us.ci 公共服务
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| link.enabled | 布尔 | false | 是否启用中心化链接上报，把服务器接入 huhobot.us.ci（或自部署的同款站点）。 |
-| link.base-url | 字符串 | https://huhobot.us.ci | 平台地址；公共服务填 `https://huhobot.us.ci`，自部署填你自己的域名。 |
-| link.server-key | 字符串 | '' | 在平台控制台「新建服务器」得到的 key，**只在创建时显示一次**，填进去后重载即开始上报。 |
-| link.report-interval-seconds | 整数 | 60 | 上报间隔秒数（平台写接口有限频，建议不低于 30）。 |
-| link.webui-user | 字符串 | '' | 中心化 WebUI 登录名；留空则中心化 WebUI 不可用，展示页不受影响。 |
-| link.webui-pass | 字符串 | '' | 中心化 WebUI 密码，**只以哈希形式参与鉴权，明文不出服务器**。 |
-
-使用流程：
-1. 在 huhobot.us.ci 注册登录 → 控制台「新建服务器」→ 得到 `server_key`（只显示一次）。
-2. 在 `config.yml` 的 `link` 段填入 `base-url`、`server-key`，以及可选的 `webui-user` / `webui-pass`。
-3. 执行 `/huhobot reload`，插件开始定时上报（在线人数/在线玩家/最近聊天）。
-4. 平台返回展示页链接 `/s/<slug>`，群友点击即可打开服务器展示页（只读：在线人数、在线玩家、最近聊天，不含日志/命令/背包）。
-5. WebUI 登录支持「信任本设备七天」，七天后需重新登录。登录页需通过 CF 人机验证。
 
 ## 新增：我的绑定卡片
 

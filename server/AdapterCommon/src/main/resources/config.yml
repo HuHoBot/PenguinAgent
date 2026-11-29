@@ -56,6 +56,10 @@ admin:
 features:
   full-amount: false
 
+# 在线 WebPanel（Cloudflare Workers）根地址；/hb webpanel 用它生成配置页面链接。
+webpanel:
+  base-url: "https://webpanel.huhobot.dpdns.org/"
+
 commands:
   查信息: true
   查管理: true

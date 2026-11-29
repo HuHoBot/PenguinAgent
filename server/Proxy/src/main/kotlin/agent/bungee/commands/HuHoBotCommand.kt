@@ -1,6 +1,7 @@
 package agent.bungee.commands
 
 import agent.bungee.HuHoBotBungee
+import agent.proxy.commands.WebPanelCommands
 import net.md_5.bungee.api.CommandSender
 import net.md_5.bungee.api.chat.TextComponent
 import net.md_5.bungee.api.plugin.Command
@@ -23,6 +24,10 @@ class HuHoBotCommand(private val plugin: HuHoBotBungee) :
             }
 
             "redis" -> executeRedis(sender, args)
+            "webpanel" -> WebPanelCommands.webpanel(plugin) { message -> sender.sendAsync(message) }
+            "config" -> WebPanelCommands.apply(plugin, args.getOrNull(1)?.trim().orEmpty()) { message ->
+                sender.sendAsync(message)
+            }
             else -> showHelp(sender)
         }
     }
@@ -79,7 +84,7 @@ class HuHoBotCommand(private val plugin: HuHoBotBungee) :
     }
 
     override fun onTabComplete(sender: CommandSender, args: Array<out String>): Iterable<String> = when {
-        args.size <= 1 -> listOf("reload", "info", "redis")
+        args.size <= 1 -> listOf("reload", "info", "redis", "webpanel", "config")
             .filter { it.startsWith(args.getOrElse(0) { "" }, ignoreCase = true) }
 
         args.size == 2 && args[0].equals("redis", ignoreCase = true) ->
@@ -99,6 +104,8 @@ class HuHoBotCommand(private val plugin: HuHoBotBungee) :
     private fun showHelp(sender: CommandSender) {
         sender.sendText("/huhobot reload - 重载配置并重连 Redis")
         sender.sendText("/huhobot info - 查看适配器与 Redis 状态")
+        sender.sendText("/huhobot webpanel - 上传配置并生成在线 WebPanel 链接")
+        sender.sendText("/huhobot config <面板ID> - 应用 WebPanel 上保存的配置")
         sender.sendText("/huhobot redis status - 查看 Redis 状态")
         sender.sendText("/huhobot redis reconnect - 重新连接 Redis")
         sender.sendText("/huhobot redis send <服务器|ALL> <命令> - 发送命令，不等待结果")

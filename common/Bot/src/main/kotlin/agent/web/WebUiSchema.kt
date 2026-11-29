@@ -447,17 +447,12 @@ object WebUiSchema {
         )
     )
 
-    private val LINK_SECTION = SectionSpec(
-        key = "link",
-        title = "中心化链接",
-        description = "把服务器接入 huhobot.us.ci 或自部署站点，展示页可见在线人数、在线玩家与最近聊天；WebUI 登录需另配用户名密码。",
+    private val WEBPANEL_SECTION = SectionSpec(
+        key = "webpanel",
+        title = "WebPanel",
+        description = "用于 /hb webpanel 生成在线配置页面。Base URL 留空时使用默认值；链接中的 ID 等同于配置文件访问凭证，请勿公开。",
         fields = listOf(
-            FieldSpec("link.enabled", "启用上报", "boolean", "开启后定时向平台上报服务器状态"),
-            FieldSpec("link.base-url", "平台地址", "text", "公共服务填 https://huhobot.us.ci，自部署填自己的域名"),
-            FieldSpec("link.server-key", "服务器 Key", "password", "平台控制台「新建服务器」获得的 key，只显示一次"),
-            FieldSpec("link.report-interval-seconds", "上报间隔（秒）", "number", "平台有限频，建议不低于 30"),
-            FieldSpec("link.webui-user", "中心化 WebUI 用户", "text", "留空则中心化 WebUI 不可用，展示页不受影响"),
-            FieldSpec("link.webui-pass", "中心化 WebUI 密码", "password", "只以哈希形式参与鉴权，明文不出服务器")
+            FieldSpec("webpanel.base-url", "WebPanel Base URL", "text", "在线面板根地址，需指向 Cloudflare Worker 的根路径；留空使用默认值", placeholder = "https://webpanel.huhobot.dpdns.org/")
         )
     )
 
@@ -497,7 +492,7 @@ object WebUiSchema {
         CUSTOM_COMMANDS_SECTION,
         BINDING_SECTION,
         COMMAND_BLACKLIST_SECTION,
-        LINK_SECTION,
+        WEBPANEL_SECTION,
         DAILY_REPORT_SECTION,
         UPDATE_CHECK_SECTION,
         PLACEHOLDER_API_SECTION

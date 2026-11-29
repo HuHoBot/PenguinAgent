@@ -138,8 +138,6 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         performanceWatcher.start()
         // 每日群报（daily-report.enabled 时按设定时间推送）
         agent.spigot.monitor.DailyReportTask.start(this)
-        // 中心化链接（link.enabled 时定时上报，展示页/中心化 WebUI）
-        agent.spigot.manager.LinkReporter.start(this)
         // 强制 OTA（应急漏洞修补；未配置清单地址时完全静默）
         otaUpdater.start()
         // 退群自动解绑（轮询群成员列表，需 QQ 白名单能力）
@@ -223,7 +221,6 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         runCatching { agent.spigot.manager.FontManager.shutdown() }
         runCatching { performanceWatcher.stop() }
         runCatching { agent.spigot.monitor.DailyReportTask.stop() }
-        runCatching { agent.spigot.manager.LinkReporter.stop() }
         runCatching { otaUpdater.stop() }
         // 必须赶在 shutdownRuntime() 关掉 QQ 连接之前发送，否则关机通知发不出去。
         if (::serverNotifyManager.isInitialized) serverNotifyManager.onServerStopping()
@@ -1233,11 +1230,6 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun isBindingCardEnabled(): Boolean = configManager.bindingCardEnabled()
     override fun isDailyReportEnabled(): Boolean = configManager.dailyReportEnabled()
     override fun getDailyReportTime(): String = configManager.dailyReportTime()
-    override fun isLinkEnabled(): Boolean = configManager.linkEnabled()
-    override fun getLinkBaseUrl(): String = configManager.linkBaseUrl()
-    override fun getLinkServerKey(): String = configManager.linkServerKey()
-    override fun getLinkWebuiUser(): String = configManager.linkWebuiUser()
-    override fun getLinkWebuiPass(): String = configManager.linkWebuiPass()
 
     override fun getBindingCardImage(qqUserId: String): ByteArray? {
         if (!configManager.bindingCardEnabled()) return null
@@ -1638,6 +1630,56 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
             false
         } catch (error: Exception) {
             log_error("无法提交配置后台保存：${error.message}")
+            false
+        }
+    }
+
+    /**
+     * 应用 WebPanel 下发的完整 config.yml。
+     *
+     * 与 [applyWebUiConfigChanges] 的逐项写入不同，这里保留“网页上看到的最终文件”语义：
+     * 用户在面板里删掉的条目也不会残留在本地。校验通过后先写临时文件再原子替换，
+     * 随后走 [requestConfigReload] 的完整重载通道，不需要重启服务器进程。
+     */
+    fun applyWebPanelConfig(text: String): Boolean {
+        if (stopping) return false
+        try {
+            val incoming = org.bukkit.configuration.file.YamlConfiguration()
+            incoming.loadFromString(text)
+            // Spigot 的 serverName 是顶层键，并没有 server: 段；用 bot + config-version 校验。
+            if (!incoming.contains("bot", true) || !incoming.contains("config-version", true)) {
+                log_error("WebPanel 下发的 config.yml 缺少 bot/config-version，已拒绝覆盖")
+                return false
+            }
+        } catch (error: Exception) {
+            log_error("WebPanel 下发的 config.yml 无效，原配置保留：${error.message}")
+            return false
+        }
+
+        val target = File(dataFolder, "config.yml")
+        val temp = File(target.parentFile, "config.yml.webpanel.tmp")
+        val waiter = CompletableFuture<Boolean>()
+        return try {
+            reloadExecutor.execute {
+                try {
+                    temp.writeText(text, Charsets.UTF_8)
+                    java.nio.file.Files.move(
+                        temp.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                    )
+                    requestConfigReload(true, waiter)
+                } catch (error: Exception) {
+                    runCatching { temp.delete() }
+                    log_error("WebPanel 写入 config.yml 失败，原配置保留：${error.message}")
+                    waiter.complete(false)
+                }
+            }
+            waiter.get(60, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (_: java.util.concurrent.TimeoutException) {
+            log_error("等待 WebPanel 配置重载超时，请查看控制台重载日志")
+            false
+        } catch (error: Exception) {
+            log_error("无法提交 WebPanel 配置写入：${error.message}")
             false
         }
     }

@@ -244,7 +244,6 @@ const SECTION_ICONS = {
     search: "i-globe",
     network: "i-sliders",
     "join-approve": "i-shield",
-    link: "i-link",
     "daily-report": "i-bell",
 };
 
@@ -261,7 +260,7 @@ const NAV_GROUPS = [
     ["安全与权限", ["admin", "binding", "whitelist", "filter-regex", "command-blacklist", "audit",
         "join-approve"]],
     ["AI 与指令", ["agent", "chat-ai", "tts", "search", "commands", "custom-commands"]],
-    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network", "link"]],
+    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network"]],
 ];
 
 const GENERAL_TITLES = {
@@ -290,7 +289,6 @@ const GENERAL_TITLES = {
     search: "搜索服务",
     network: "代理与运行",
     "join-approve": "审批开关",
-    link: "平台连接",
     "daily-report": "推送设置",
 };
 

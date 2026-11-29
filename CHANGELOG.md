@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.1.0
+
+### 新增
+- 中心化 WebPanel：`/hb webpanel` 上传当前 `config.yml` 并生成在线编辑链接；网页保存后执行 `hb config <面板ID>` 即可把更改写回配置并重载。Worker 源码见 [huhobot-webpanel](https://github.com/Shabby-666/huhobot-webpanel)。
+- 新增 `webpanel.base-url` 配置项（默认 `https://webpanel.huhobot.dpdns.org/`），Spigot 与代理端（Velocity / BungeeCord）均已适配。
+- WebPanel 链接 5 分钟无访问后自动过期，过期即销毁会话，需重新上传配置。
+
+### 移除
+- 移除已停用的「中心化链接」（`link.*`）定时上报功能、配置项，以及本地和在线 WebUI 中对应的分节。
+
+### 其他
+- 版本号统一为 2.1.0。
+
 ## v2.0.0
 
 ### 新增

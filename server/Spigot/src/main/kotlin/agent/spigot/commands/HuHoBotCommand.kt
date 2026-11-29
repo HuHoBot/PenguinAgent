@@ -1,5 +1,6 @@
 package agent.spigot.commands
 
+import agent.web.WebPanelClient
 import agent.web.WebUiPassword
 import agent.web.WebUiServer
 import agent.spigot.HuHoBotSpigot
@@ -35,6 +36,8 @@ class HuHoBotCommand(private val plugin: HuHoBotSpigot) : TabExecutor {
             )
 
             "password" -> handlePassword(sender, args)
+            "webpanel" -> handleWebPanel(sender)
+            "config" -> handleConfig(sender, args)
             "scripts" -> handleScripts(sender, args)
             "modules" -> handleModules(sender,args)
             "webui" -> {
@@ -66,6 +69,50 @@ class HuHoBotCommand(private val plugin: HuHoBotSpigot) : TabExecutor {
             sender.sendMessage(ChatColor.GREEN.toString() + "WebUI 密码已修改。")
         } else {
             sender.sendMessage(ChatColor.RED.toString() + "密码修改失败（密码需至少 6 位）。")
+        }
+    }
+
+    /**
+     * `/hb webpanel`：把当前 config.yml 上传到 Cloudflare Worker，返回可在线编辑的面板链接。
+     * 网络请求放到异步线程，避免卡住主线程。
+     */
+    private fun handleWebPanel(sender: CommandSender) {
+        sender.sendMessage(ChatColor.GOLD.toString() + "正在上传 config.yml 并生成 WebPanel 链接…")
+        plugin.submitAsync {
+            val message = try {
+                val file = plugin.getConfigFile()
+                if (!file.isFile) throw IllegalStateException("找不到 config.yml，请先启动一次插件生成默认配置")
+                val result = WebPanelClient.upload(file, file.readText(Charsets.UTF_8), file.name)
+                "${ChatColor.GREEN}WebPanel 链接: ${ChatColor.AQUA}${result.url}\n" +
+                    "${ChatColor.GRAY}在网页上修改并保存后，执行 ${ChatColor.AQUA}${result.command}" +
+                    "${ChatColor.GRAY} 即可应用到服务器。"
+            } catch (error: Exception) {
+                "${ChatColor.RED}生成 WebPanel 失败：${error.message}"
+            }
+            if (plugin.isEnabled) runCatching { plugin.submit { sender.sendMessage(message) } }
+        }
+    }
+
+    /** `/hb config <面板ID>`：拉取 WebPanel 保存后的完整配置，写盘并重载。 */
+    private fun handleConfig(sender: CommandSender, args: Array<out String>) {
+        val token = args.getOrNull(1)?.trim().orEmpty()
+        if (!token.matches(Regex("[a-z0-9]{10}"))) {
+            sender.sendMessage("用法: ${plugin.getGameCommandPath("huhobot")} config <面板ID>")
+            return
+        }
+        sender.sendMessage(ChatColor.GOLD.toString() + "正在从 WebPanel 拉取配置并重载，请稍候…")
+        plugin.submitAsync {
+            val message = try {
+                val text = WebPanelClient.fetchConfig(plugin.getConfigFile(), token)
+                if (plugin.applyWebPanelConfig(text)) {
+                    "${ChatColor.GREEN}已应用 WebPanel 配置，服务器正在后台重载。"
+                } else {
+                    "${ChatColor.RED}配置未应用，请查看控制台日志（原 config.yml 已保留）。"
+                }
+            } catch (error: Exception) {
+                "${ChatColor.RED}应用 WebPanel 配置失败：${error.message}"
+            }
+            if (plugin.isEnabled) runCatching { plugin.submit { sender.sendMessage(message) } }
         }
     }
 
@@ -157,7 +204,9 @@ class HuHoBotCommand(private val plugin: HuHoBotSpigot) : TabExecutor {
             sender.sendMessage("/$label reload - 重载配置和有修改的功能")
             sender.sendMessage("/$label info - 查看版本信息")
             sender.sendMessage("/$label password <新密码> - 修改 WebUI 登录密码")
-            sender.sendMessage("/$label webui - 查看 WebUI 地址")
+            sender.sendMessage("/$label webui - 查看本机 WebUI 地址")
+            sender.sendMessage("/$label webpanel - 上传配置并生成在线 WebPanel 链接")
+            sender.sendMessage("/$label config <面板ID> - 应用 WebPanel 上保存的配置")
             sender.sendMessage("/$label scripts reload [扩展名] - 后台重载扩展")
             sender.sendMessage("/$label modules install <模块名> <HTTPS地址> <SHA256> - 后台下载字体资源")
         }
@@ -167,7 +216,7 @@ class HuHoBotCommand(private val plugin: HuHoBotSpigot) : TabExecutor {
     }
 
     companion object {
-        private val SUBCOMMANDS = listOf("reload", "info", "password", "webui", "modules", "scripts", "help")
+        private val SUBCOMMANDS = listOf("reload", "info", "password", "webui", "webpanel", "config", "modules", "scripts", "help")
         internal fun permissionFor(action: String?) = when(action) {
             "qqbind" -> "huhobot.qqbind"
             "send" -> "huhobot.send"

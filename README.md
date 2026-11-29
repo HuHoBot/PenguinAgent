@@ -43,7 +43,7 @@
 
 | 平台 | 状态 | JDK 要求 | 产物 |
 |------|------|----------|------|
-| **Spigot / Paper / Folia**（api-version 1.18+） | 活跃开发 | JDK 17+ | `HuHoBot-Penguin-2.0.0.jar` |
+| **Spigot / Paper / Folia**（api-version 1.18+） | 活跃开发 | JDK 17+ | `HuHoBot-Penguin-2.1.0.jar` |
 | Nukkit / PMMP | 社区适配版（非本仓库维护） | — | [PenguinAgent-NukkitPlatform](https://github.com/HuHoBot/PenguinAgent-NukkitPlatform) |
 | Allay | 待适配 | — | — |
 
@@ -76,7 +76,7 @@ cd PenguinAgent
 
 ### 3. 安装
 
-将 `HuHoBot-Penguin-2.0.0.jar` 放入服务器 `plugins/` 目录，重启服务器。
+将 `HuHoBot-Penguin-2.1.0.jar` 放入服务器 `plugins/` 目录，重启服务器。
 
 ### 4. 配置
 
@@ -615,7 +615,12 @@ ls build/gather-jar/
 
 > 更早的版本见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases](https://github.com/HuHoBot/PenguinAgent/releases)。
 
-### v2.0.0（当前）
+### v2.1.0（当前）
+
+新增 **中心化 WebPanel**：`/hb webpanel` 上传配置生成在线编辑链接，网页保存后执行 `hb config <面板ID>` 即可应用（Spigot 与代理端均支持）；链接 5 分钟无访问自动过期。新增 `webpanel.base-url` 配置项，移除已停用的「中心化链接」（`link.*`）上报功能。
+配置结构版本 19，详细操作请查看插件目录 `Q&A.txt`。升级前保留完整插件目录，首次升级自动备份旧 YAML。
+
+### v2.0.0（历史）
 
 新增 **Folia 支持**：启动时按运行期类探测判定 Paper / Folia，调度统一走 `FoliaScheduler`，可用 `compatibility.server-mode: auto/paper/folia/hybrid` 强制指定；`/hb info`、状态通知与 AI 上下文里的平台名会报告真实运行平台（Folia 显示 `Folia`，混合端显示 `Folia (Hybrid)`）。
 配置结构版本 19，详细操作请查看插件目录 `Q&A.txt`。升级前保留完整插件目录，首次升级自动备份旧 YAML。
