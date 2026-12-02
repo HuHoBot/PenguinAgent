@@ -7,6 +7,8 @@ import com.alibaba.fastjson.JSON
 import com.alibaba.fastjson.JSONObject
 import java.io.File
 import java.lang.management.ManagementFactory
+import java.nio.ByteBuffer
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 class RemoteDenied(val code: Int,message: String): IllegalArgumentException(message)
@@ -16,7 +18,10 @@ object RemoteOperations {
     fun safeValues(values: Map<String,Any?>,hideRemote: Boolean=true): Map<String,Any?> = values.filterKeys { !hideRemote || !it.startsWith("remote-management") }.mapValues { (key,value) ->
         if(sensitive.containsMatchIn(key) && value!=null && value!="")MASK else when(value){is Map<*,*> -> safeValues(value.entries.associate { it.key.toString() to it.value },hideRemote);else -> value}
     }
-    fun directory(plugin: HuHoBot,service: RemoteService?): File=File(plugin.getDataDirectory()?:throw RemoteDenied(503,"无法确定服务器数据目录"),"remote-management/${service?.id?:"local-ui"}")
+    fun directory(plugin: HuHoBot,service: RemoteService?): File {
+        val active=service?:RemotePolicy.load(plugin.getConfigFile()).firstOrNull()
+        return File(plugin.getDataDirectory()?:throw RemoteDenied(503,"无法确定服务器数据目录"),"remote-management/${active?.id?:"local-ui"}")
+    }
     fun status(plugin: HuHoBot): JSONObject=JSONObject().apply {
         put("name",plugin.getServerName());put("platform",plugin.getPlatform());put("version",plugin.getPluginVersion())
         put("uptime",ManagementFactory.getRuntimeMXBean().uptime)
@@ -61,7 +66,7 @@ object RemoteOperations {
                 val output=plugin.dispatchCommand(command).get(20,TimeUnit.SECONDS).getRawString()
                 JSONObject().apply { put("output",output.take(64000));put("confirmed",true) }
             }
-            "logs.read" -> JSONObject().apply { put("text",plugin.getServerLogs(args.getIntValue("limit").takeIf { it>0 }?.coerceAtMost(200)?:100,args.getString("query")?.take(100)).takeLast(64000)) }
+            "logs.read" -> JSONObject().apply { val text=plugin.getServerLogs(args.getIntValue("limit").takeIf { it>0 }?.coerceAtMost(200)?:100,args.getString("query")?.take(100)); val category=args.getString("category")?.trim().orEmpty(); val filtered=if(category.isEmpty())text else text.lines().filter { it.contains(category,true) }.joinToString("\n"); put("text",filtered.takeLast(64000)); if(category.isNotEmpty())put("category",category) }
             "players.read" -> plugin.remoteManagementOperation(operation,args) ?: JSONObject().apply {
                 val q=args.getString("query").orEmpty().take(80);val offset=args.getIntValue("offset").coerceIn(0,1000000);val limit=(args.getIntValue("limit").takeIf { it>0 }?:30).coerceAtMost(50)
                 val names=plugin.getOnlineList().filter { it.contains(q,true) }.sorted();put("players",names.drop(offset).take(limit).map { mapOf("name" to it,"online" to true) });put("next",(offset+limit).takeIf { it<names.size });put("total",names.size);put("scope","online")
@@ -71,6 +76,30 @@ object RemoteOperations {
                 val action=args.getString("action");put("accepted",when(action){"start"->plugin.startQrAuth();"cancel"->plugin.cancelQrAuth();else->throw RemoteDenied(400,"不支持的授权操作")})
             }
             "backups.read" -> JSONObject().apply { put("backups",RemoteBackups(directory(plugin,service)).metadata()) }
+            "storage.read" -> RemoteDataStore(directory(plugin,service)).report()
+            "ai.config.read" -> plugin.remoteManagementOperation("ai.read",args) ?: throw RemoteDenied(501,"当前服务端不支持 AI 配置读写")
+            "ai.config.write" -> plugin.remoteManagementOperation("ai.write",args) ?: throw RemoteDenied(501,"当前服务端不支持 AI 配置读写")
+            "memory.graph.read" -> plugin.remoteManagementOperation("memory.graph",args) ?: throw RemoteDenied(501,"当前服务端不支持记忆库查看")
+            "storage.write" -> {
+                val store=RemoteDataStore(directory(plugin,service));val action=args.getString("action")?:throw RemoteDenied(400,"缺少存储迁移动作")
+                when(action){
+                    "prepare" -> {
+                        val encoded=args.getString("packageBase64")?:throw RemoteDenied(400,"缺少迁移数据包")
+                        if(encoded.length>1200000)throw RemoteDenied(413,"迁移数据包超过安全上限")
+                        val bytes=runCatching {Base64.getDecoder().decode(encoded)}.getOrElse {throw RemoteDenied(400,"迁移数据包编码无效")}
+                        val text=runCatching {Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()}.getOrElse {throw RemoteDenied(400,"迁移数据包不是有效 UTF-8")}
+                        store.prepare(text,args.getString("sha256")?:"")
+                    }
+                    "activate" -> store.activate(args.getString("sha256")?:"")
+                    "cancel" -> store.cancel(args.getString("sha256")?:"")
+                    else -> throw RemoteDenied(400,"不支持的存储迁移动作")
+                }
+            }
+            "feedback.read" -> {
+                val store=RemoteDataStore(directory(plugin,service))
+                if(store.isLocal())store.feedback(args) else plugin.remoteManagementOperation(operation,args)?:throw RemoteDenied(501,"当前服务器不支持反馈读取")
+            }
+            "feedback.write" -> RemoteDataStore(directory(plugin,service)).writeFeedback(args)
             else -> plugin.remoteManagementOperation(operation,args) ?: throw RemoteDenied(501,"当前服务端不支持此功能")
         }
     }

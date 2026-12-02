@@ -85,6 +85,17 @@ class ExpandedChecksTest {
         assertFalse(FetchRoutes.releaseAsset(release.replace("HuHoBot/PenguinAgent","attacker/fork")))
         assertFalse(FetchRoutes.releaseAsset("https://github.com@evil.example/HuHoBot/PenguinAgent/releases/download/bad"))
     }
+    @Test fun otaDownloadUrlIsDerivedFromVersionOnlyAndIgnoresManifestLinks() {
+        // MEU.json 中的下载链接字段被忽略；地址只能由规范版本号推导，贡献者无法指向任意文件。
+        assertEquals("https://github.com/HuHoBot/PenguinAgent/releases/download/v2.2.0/HuHoBot-Penguin-2.2.0.jar",agent.update.ReleaseAssets.spigotJarUrl("2.2.0"))
+        assertEquals(agent.update.ReleaseAssets.spigotJarUrl("2.2.0"),agent.update.ReleaseAssets.spigotJarUrl("v2.2.0"))
+        assertEquals("https://github.com/HuHoBot/PenguinAgent/releases/download/v2.2.0-beta.1/HuHoBot-Penguin-2.2.0-beta.1.jar",agent.update.ReleaseAssets.spigotJarUrl("2.2.0-beta.1"))
+        for(bad in listOf("../../../evil","","2.2.0/../../x","1.2.3?x=","abc","2 2.0","not.a.version!")){
+            assertNull(agent.update.ReleaseAssets.spigotJarUrl(bad),"version $bad must not produce a download URL")
+        }
+        // 推导出的地址仍要通过既有 releaseAsset 校验，双保险。
+        assertTrue(FetchRoutes.releaseAsset(agent.update.ReleaseAssets.spigotJarUrl("2.2.0")!!))
+    }
     @Test fun rendererReloadConstructionDoesNotReprocessArtwork(){
         val before=OnlineListRenderer.assetPreparationCount()
         repeat(5){OnlineListRenderer(AvatarCache(Executor{it.run()},100,100,8,false))}

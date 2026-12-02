@@ -34,7 +34,138 @@ class ConfigManager(
         plugin.saveDefaultConfig()
         check(prepareReloadFile()) { "config.yml 无效；已保留原文件，请修复 YAML 后重新启用插件" }
         activateReload()
+        reloadAiConfig()
     }
+
+    // ── 独立 AI 配置（ai.yml）：密钥池 / 降级模型 / 备用 API / 黑白名单 ──
+    // 文件缺失时从 JAR 内释放；解析失败降级为空配置（全部跟随 config.yml），不影响启动。
+
+    val aiConfigFile: File
+        get() = File(plugin.dataFolder, "ai.yml")
+
+    @Volatile private var aiConfig: org.bukkit.configuration.file.YamlConfiguration =
+        org.bukkit.configuration.file.YamlConfiguration()
+
+    /** config.yml 中属于 AI 的顶级段：升级时整体迁入 ai.yml 并从主配置删除。 */
+    private val aiSections = listOf("agent", "chat-ai", "tts", "search", "audit")
+
+    fun reloadAiConfig() {
+        try {
+            if (!aiConfigFile.isFile) plugin.saveResource("ai.yml", false)
+            val loaded = org.bukkit.configuration.file.YamlConfiguration()
+            loaded.load(aiConfigFile)
+            aiConfig = loaded
+            migrateLegacyAiConfig()
+        } catch (error: Exception) {
+            aiConfig = org.bukkit.configuration.file.YamlConfiguration()
+            plugin.logger.severe("ai.yml 解析失败，AI 增强配置（密钥池/降级/黑白名单）暂不生效：${error.message}")
+        }
+    }
+
+    /**
+     * 一次性迁移：把 config.yml 里的 agent/chat-ai/tts/search/audit 段搬到 ai.yml
+     * （只搬 ai.yml 尚未设置的键，保留用户在 ai.yml 已填的密钥），随后从主配置删除这些段。
+     */
+    private fun migrateLegacyAiConfig() {
+        val moved = mutableListOf<String>()
+        for (section in aiSections) {
+            val legacy = plugin.config.getConfigurationSection(section) ?: continue
+            for (key in legacy.getKeys(true)) {
+                if (legacy.isConfigurationSection(key)) continue
+                val path = "$section.$key"
+                if (aiConfig.contains(path)) continue // ai.yml 已配置的键不覆盖
+                aiConfig.set(path, legacy.get(key))
+                moved.add(path)
+            }
+        }
+        if (moved.isEmpty()) return
+        // 写 ai.yml（原子 + 备份）
+        val aiBackup = File(aiConfigFile.parentFile, "data/backups").apply { mkdirs() }
+        val aiTmp = File(aiConfigFile.parentFile, "ai.yml.tmp")
+        aiTmp.writeText(aiConfig.saveToString())
+        java.nio.file.Files.move(aiTmp.toPath(), aiConfigFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        aiConfig = org.bukkit.configuration.file.YamlConfiguration().apply { load(aiConfigFile) }
+        // 从 config.yml 删除 AI 段（按行切顶级段，保留其余注释与键）
+        val lines = configFile.readText(Charsets.UTF_8).split("\n")
+        val keep = mutableListOf<String>()
+        var skipping: String? = null
+        for (line in lines) {
+            val current = Regex("^([A-Za-z0-9_-]+):").find(line)?.groupValues?.get(1)
+            if (current != null) skipping = if (current in aiSections) current else null
+            if (skipping == null) keep.add(line)
+        }
+        val cleaned = keep.joinToString("\n")
+        val cfgBackup = File(configFile.parentFile, "data/backups").apply { mkdirs() }
+        val bak = java.nio.file.Files.createTempFile(cfgBackup.toPath(), "config-", ".yml")
+        java.nio.file.Files.write(bak, configFile.readText(Charsets.UTF_8).toByteArray())
+        val tmp = File(configFile.parentFile, "config.yml.tmp")
+        tmp.writeText(cleaned)
+        java.nio.file.Files.move(tmp.toPath(), configFile.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        if (prepareReloadFile()) activateReload()
+        plugin.logger.info("AI 配置迁移完成：${moved.size} 项已从 config.yml 移入 ai.yml（原值备份在 data/backups）")
+    }
+
+
+    // ── AI 配置统一读取：ai.yml 优先，config.yml 兼容回退（迁移后 config 不再有这些键）──
+    private fun aiGetString(path: String, def: String = ""): String =
+        if (aiConfig.contains(path)) aiConfig.getString(path, def) ?: def
+        else plugin.config.getString(path, def) ?: def
+    private fun aiGetBoolean(path: String, def: Boolean = false): Boolean =
+        if (aiConfig.contains(path)) aiConfig.getBoolean(path, def) else plugin.config.getBoolean(path, def)
+    private fun aiGetInt(path: String, def: Int = 0): Int =
+        if (aiConfig.contains(path)) aiConfig.getInt(path, def) else plugin.config.getInt(path, def)
+    private fun aiGetStringList(path: String): List<String> =
+        if (aiConfig.contains(path)) aiConfig.getStringList(path) else plugin.config.getStringList(path)
+    private fun aiGetMapList(path: String): List<Map<*, *>> =
+        if (aiConfig.contains(path)) aiConfig.getMapList(path) else plugin.config.getMapList(path)
+    private fun aiGetSection(path: String): org.bukkit.configuration.ConfigurationSection? =
+        if (aiConfig.contains(path)) aiConfig.getConfigurationSection(path) else plugin.config.getConfigurationSection(path)
+
+    private fun aiList(path: String): List<String> =
+        aiConfig.getStringList(path).map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun aiString(path: String): String = aiConfig.getString(path, "")?.trim().orEmpty()
+
+    fun aiAgentKeys(): List<String> = aiList("agent.keys")
+    fun aiAgentFallbackModels(): List<String> = aiList("agent.fallback-models")
+    fun aiAgentBackupBaseUrl(): String? = aiString("agent.backup-api.base-url").takeIf { it.isNotEmpty() }
+    fun aiAgentBackupKeys(): List<String> = aiList("agent.backup-api.keys")
+    fun aiAgentBackupModel(): String? = aiString("agent.backup-api.model").takeIf { it.isNotEmpty() }
+    fun aiAgentWhitelist(): List<String> = aiList("agent.whitelist")
+    fun aiAgentBlacklist(): List<String> = aiList("agent.blacklist")
+
+    fun aiAgentMemoryGraphEnabled(): Boolean = aiConfig.getBoolean("agent.memory-graph.enabled", false)
+    fun aiAgentMemoryBank(): String = aiString("agent.memory-graph.bank").ifEmpty { "default" }
+    fun aiAgentMemoryGraphInject(): Int = aiConfig.getInt("agent.memory-graph.inject", 0)
+
+    /** ai.yml params 原始字符串；null = 未配置。 */
+    fun aiParam(path: String): String? = aiGetString(path).takeIf { it.isNotBlank() && it != "null" }
+
+    // ── ai.yml media 节：OCR / ASR / 图像生成 ──
+    fun aiOcrBaseUrl(): String? = aiString("media.ocr.base-url").takeIf { it.isNotEmpty() }
+    fun aiOcrApiKey(): String? = aiString("media.ocr.api-key").takeIf { it.isNotEmpty() }
+    fun aiOcrModel(): String? = aiString("media.ocr.model").takeIf { it.isNotEmpty() }
+    fun aiAsrBaseUrl(): String? = aiString("media.asr.base-url").takeIf { it.isNotEmpty() }
+    fun aiAsrApiKey(): String? = aiString("media.asr.api-key").takeIf { it.isNotEmpty() }
+    fun aiAsrModel(): String? = aiString("media.asr.model").takeIf { it.isNotEmpty() }
+    fun aiImageGenBaseUrl(): String? = aiString("media.image-gen.base-url").takeIf { it.isNotEmpty() }
+    fun aiImageGenApiKey(): String? = aiString("media.image-gen.api-key").takeIf { it.isNotEmpty() }
+    fun aiImageGenModel(): String? = aiString("media.image-gen.model").takeIf { it.isNotEmpty() }
+
+    fun aiChatKeys(): List<String> = aiList("chat-ai.keys")
+    fun aiChatFallbackModels(): List<String> = aiList("chat-ai.fallback-models")
+    fun aiChatBackupBaseUrl(): String? = aiString("chat-ai.backup-api.base-url").takeIf { it.isNotEmpty() }
+    fun aiChatBackupKeys(): List<String> = aiList("chat-ai.backup-api.keys")
+    fun aiChatBackupModel(): String? = aiString("chat-ai.backup-api.model").takeIf { it.isNotEmpty() }
+    fun aiChatWhitelist(): List<String> = aiList("chat-ai.whitelist")
+    fun aiChatBlacklist(): List<String> = aiList("chat-ai.blacklist")
+
+    /** 聊天 AI 上下文条数：0 = 跟随 config.yml。 */
+    fun aiChatMaxContext(): Int = aiConfig.getInt("chat-ai.max-context", 0)
+    /** 非空时覆盖 config.yml 的聊天 AI 系统提示词。 */
+    fun aiChatSystemPrompt(): String = aiString("chat-ai.system-prompt")
+    /** 非空时覆盖 config.yml 的 Agent 系统提示词。 */
+    fun aiAgentSystemPrompt(): String = aiString("agent.system-prompt")
 
     /** Parsing and disk work happen on the IO worker; publication is just a reference swap. */
     fun prepareReloadFile(): Boolean = try {
@@ -81,6 +212,7 @@ class ConfigManager(
 
     fun reload() {
         if (prepareReloadFile()) activateReload()
+        reloadAiConfig()
     }
 
     fun botAppId(): String = plugin.config.getString("bot.app-id").orEmpty()
@@ -89,6 +221,16 @@ class ConfigManager(
     /** 返回服主配置的原始名称；图片渲染器解析颜色，游戏提示在发送前转成 § 码。 */
     fun serverName(): String = plugin.config.getString("serverName")?.takeIf(String::isNotBlank) ?: botName()
     fun groupOpenIds(): List<String> = plugin.config.getStringList("bot.groups")
+
+    /** 群连续多次发送失败（已解散/机器人被移出）后自动移出 bot.groups，并保留配置备份。 */
+    fun removeGroupOpenId(openId: String): Boolean {
+        val current = plugin.config.getStringList("bot.groups")
+        val next = current.filter { it != openId }
+        if (next.size == current.size) return false
+        updateFile(mapOf("bot.groups" to next))
+        reload()
+        return true
+    }
     fun suppressQqBotConsoleOutput(): Boolean =
         plugin.config.getBoolean("bot.suppress-console-output", true)
 
@@ -362,6 +504,19 @@ class ConfigManager(
     fun fullForwardingByDefault(): Boolean =
         plugin.config.getBoolean("features.full-amount", false)
 
+    /** 通配默认开关：commands.'*'.enable（缺省 true）。 */
+    fun commandWildcardEnabled(): Boolean = plugin.config.getBoolean("commands.'*'.enable", true)
+
+    /** 背包图片材质包：data/inventory-textures/ 下的 zip/目录文件名；空 = 合并全部。 */
+    fun texturePack(): String = plugin.config.getString("inventory.render.texture-pack", "")?.trim().orEmpty()
+
+    /** 读取命令的群白/黑名单（自动兼容单值写法）。 */
+    fun commandGroupList(path: String): List<String> {
+        if (plugin.config.isList(path)) return plugin.config.getStringList(path)
+        val single = plugin.config.getString(path, "")?.trim().orEmpty()
+        return if (single.isEmpty()) emptyList() else listOf(single)
+    }
+
     fun commandSwitches(): Map<String, Boolean> {
         val commandSection = plugin.config.getConfigurationSection("commands") ?: return emptyMap()
         return commandSection.getKeys(false).associateWith { commandName ->
@@ -416,13 +571,13 @@ class ConfigManager(
         plugin.config.getBoolean("bot.auto-add-groups", true)
 
     fun auditBaseUrl(): String? =
-        plugin.config.getString("audit.base-url")?.takeIf(String::isNotBlank)
+        aiGetString("audit.base-url")?.takeIf(String::isNotBlank)
 
     fun auditApiKey(): String? =
-        plugin.config.getString("audit.api-key")?.takeIf(String::isNotBlank)
+        aiGetString("audit.api-key")?.takeIf(String::isNotBlank)
 
     fun auditModel(): String? =
-        plugin.config.getString("audit.model")?.takeIf(String::isNotBlank)
+        aiGetString("audit.model")?.takeIf(String::isNotBlank)
 
     fun moderationAiReviewEnabled(): Boolean =
         plugin.config.getBoolean("moderation.sensitive-words.ai-review", false)
@@ -437,10 +592,10 @@ class ConfigManager(
         plugin.config.getBoolean("moderation.sensitive-words.notify-user", false)
 
     fun agentMemoryEnabled(): Boolean =
-        plugin.config.getBoolean("agent.memory.enabled", true)
+        aiGetBoolean("agent.memory.enabled", true)
 
     fun agentMemoryMaxItems(): Int =
-        plugin.config.getInt("agent.memory.max-items", 200)
+        aiGetInt("agent.memory.max-items", 200)
 
     fun bindingCardEnabled(): Boolean =
         plugin.config.getBoolean("binding.card.enabled", true)
@@ -452,7 +607,7 @@ class ConfigManager(
         plugin.config.getString("daily-report.time", "08:00")?.trim().orEmpty().ifBlank { "08:00" }
 
     fun agentExtraHeaders(): Map<String, String> {
-        val section = plugin.config.getConfigurationSection("agent.headers") ?: return emptyMap()
+        val section = aiGetSection("agent.headers") ?: return emptyMap()
         val out = LinkedHashMap<String, String>()
         for (key in section.getKeys(false)) {
             section.getString(key)?.takeIf(String::isNotBlank)?.let { out[key] = it }
@@ -463,20 +618,20 @@ class ConfigManager(
     fun customCommands(): List<CustomCommandDetail> =
         plugin.config.getMapList("custom-commands").mapNotNull(::parseCustomCommand)
 
-    fun agentEnabled(): Boolean = plugin.config.getBoolean("agent.enabled", false)
-    fun agentBaseUrl(): String? = plugin.config.getString("agent.base-url")?.takeIf(String::isNotBlank)
-    fun agentApiKey(): String? = plugin.config.getString("agent.api-key")?.takeIf(String::isNotBlank)
-    fun agentModel(): String? = plugin.config.getString("agent.model")?.takeIf(String::isNotBlank)
+    fun agentEnabled(): Boolean = aiGetBoolean("agent.enabled", false)
+    fun agentBaseUrl(): String? = aiGetString("agent.base-url")?.takeIf(String::isNotBlank)
+    fun agentApiKey(): String? = aiGetString("agent.api-key")?.takeIf(String::isNotBlank)
+    fun agentModel(): String? = aiGetString("agent.model")?.takeIf(String::isNotBlank)
     fun agentCommandMode(): AgentCommandMode =
-        AgentCommandMode.from(plugin.config.getString("agent.command-mode")) ?: AgentCommandMode.MANUAL
+        AgentCommandMode.from(aiGetString("agent.command-mode")) ?: AgentCommandMode.MANUAL
 
-    fun agentMaxTokens(): Int = plugin.config.getInt("agent.max-tokens", 0)
+    fun agentMaxTokens(): Int = aiGetInt("agent.max-tokens", 0)
 
-    fun agentTimeoutSeconds(): Int = plugin.config.getInt("agent.timeout-seconds", 120)
+    fun agentTimeoutSeconds(): Int = aiGetInt("agent.timeout-seconds", 120)
 
-    fun agentMaxSteps(): Int = plugin.config.getInt("agent.max-steps", 15).coerceIn(1, 100)
+    fun agentMaxSteps(): Int = aiGetInt("agent.max-steps", 15).coerceIn(1, 100)
 
-    fun agentMaxWaitSeconds(): Int = plugin.config.getInt("agent.max-wait-seconds", 300).coerceIn(1, 86_400)
+    fun agentMaxWaitSeconds(): Int = aiGetInt("agent.max-wait-seconds", 300).coerceIn(1, 86_400)
 
     // ── 存储语言调试 ──
 
@@ -502,85 +657,85 @@ class ConfigManager(
 
     // ── Agent 扩展 ──
 
-    fun agentSystemPrompt(): String = plugin.config.getString("agent.system-prompt", "") ?: ""
+    fun agentSystemPrompt(): String = aiAgentSystemPrompt().ifBlank { aiGetString("agent.system-prompt", "") ?: "" }
 
     fun agentTools(): List<String> =
         (plugin.config.getList("agent.tools") ?: emptyList<Any>()).mapNotNull { it?.toString()?.trim() }
             .filter(String::isNotEmpty)
 
-    fun agentSearchProvider(): String = plugin.config.getString("agent.search.provider", "").orEmpty().ifBlank { plugin.config.getString("search.provider", "").orEmpty() }
+    fun agentSearchProvider(): String = aiGetString("agent.search.provider", "").orEmpty().ifBlank { aiGetString("search.provider", "").orEmpty() }
 
-    fun agentSearchApiUrl(): String = plugin.config.getString("agent.search.api-url", "").orEmpty().ifBlank { plugin.config.getString("search.api-url", "").orEmpty() }
+    fun agentSearchApiUrl(): String = aiGetString("agent.search.api-url", "").orEmpty().ifBlank { aiGetString("search.api-url", "").orEmpty() }
 
-    fun agentSearchApiKey(): String = plugin.config.getString("agent.search.api-key", "").orEmpty().ifBlank { plugin.config.getString("search.api-key", "").orEmpty() }
+    fun agentSearchApiKey(): String = aiGetString("agent.search.api-key", "").orEmpty().ifBlank { aiGetString("search.api-key", "").orEmpty() }
 
     // ── 群员聊天 AI ──
 
-    fun chatAiEnabled(): Boolean = plugin.config.getBoolean("chat-ai.enabled", false)
+    fun chatAiEnabled(): Boolean = aiGetBoolean("chat-ai.enabled", false)
 
-    fun chatAiBaseUrl(): String? = plugin.config.getString("chat-ai.base-url")?.takeIf(String::isNotBlank)
+    fun chatAiBaseUrl(): String? = aiGetString("chat-ai.base-url")?.takeIf(String::isNotBlank)
 
-    fun chatAiApiKey(): String? = plugin.config.getString("chat-ai.api-key")?.takeIf(String::isNotBlank)
+    fun chatAiApiKey(): String? = aiGetString("chat-ai.api-key")?.takeIf(String::isNotBlank)
 
-    fun chatAiModel(): String? = plugin.config.getString("chat-ai.model")?.takeIf(String::isNotBlank)
+    fun chatAiModel(): String? = aiGetString("chat-ai.model")?.takeIf(String::isNotBlank)
 
-    fun chatAiTrigger(): String = plugin.config.getString("chat-ai.trigger", "ai") ?: "ai"
+    fun chatAiTrigger(): String = aiGetString("chat-ai.trigger", "ai") ?: "ai"
 
     // ── TTS ──
-    fun ttsEnabled(): Boolean = plugin.config.getBoolean("tts.enabled", false)
-    fun ttsBaseUrl(): String = plugin.config.getString("tts.base-url", "https://api.xiaomimimo.com/v1") ?: "https://api.xiaomimimo.com/v1"
-    fun ttsApiKey(): String = plugin.config.getString("tts.api-key", "") ?: ""
-    fun ttsPublicBaseUrl(): String = plugin.config.getString("tts.public-base-url", "") ?: ""
-    fun ttsFormat(): String = plugin.config.getString("tts.format", "wav") ?: "wav"
-    fun ttsPresetModel(): String = plugin.config.getString("tts.preset-model", "") ?: ""
-    fun ttsNaturalModel(): String = plugin.config.getString("tts.natural-model", "") ?: ""
-    fun ttsCloneModel(): String = plugin.config.getString("tts.clone-model", "") ?: ""
-    fun ttsPresetDefaultVoice(): String = plugin.config.getString("tts.preset-default-voice", "mimo_default") ?: "mimo_default"
-    fun ttsNaturalDefaultVoice(): String = plugin.config.getString("tts.natural-default-voice", "温柔亲切的中文女声") ?: "温柔亲切的中文女声"
-    fun ttsCloneVoicesDir(): String = plugin.config.getString("tts.clone-voices-dir", "tts-voices") ?: "tts-voices"
-    fun ttsCloneDefaultVoice(): String = plugin.config.getString("tts.clone-default-voice", "") ?: ""
-    fun ttsMaxPerTurn(): Int = plugin.config.getInt("tts.max-per-turn", 2)
+    fun ttsEnabled(): Boolean = aiGetBoolean("tts.enabled", false)
+    fun ttsBaseUrl(): String = aiGetString("tts.base-url", "https://api.xiaomimimo.com/v1") ?: "https://api.xiaomimimo.com/v1"
+    fun ttsApiKey(): String = aiGetString("tts.api-key", "") ?: ""
+    fun ttsPublicBaseUrl(): String = aiGetString("tts.public-base-url", "") ?: ""
+    fun ttsFormat(): String = aiGetString("tts.format", "wav") ?: "wav"
+    fun ttsPresetModel(): String = aiGetString("tts.preset-model", "") ?: ""
+    fun ttsNaturalModel(): String = aiGetString("tts.natural-model", "") ?: ""
+    fun ttsCloneModel(): String = aiGetString("tts.clone-model", "") ?: ""
+    fun ttsPresetDefaultVoice(): String = aiGetString("tts.preset-default-voice", "mimo_default") ?: "mimo_default"
+    fun ttsNaturalDefaultVoice(): String = aiGetString("tts.natural-default-voice", "温柔亲切的中文女声") ?: "温柔亲切的中文女声"
+    fun ttsCloneVoicesDir(): String = aiGetString("tts.clone-voices-dir", "tts-voices") ?: "tts-voices"
+    fun ttsCloneDefaultVoice(): String = aiGetString("tts.clone-default-voice", "") ?: ""
+    fun ttsMaxPerTurn(): Int = aiGetInt("tts.max-per-turn", 2)
 
     /** 语音上传方式：url=需要 public-base-url；qq-upload=尝试通过 QQ 上传（暂受限） */
-    fun getTtsUploadMode(): String = plugin.config.getString("tts.upload-mode", "url")?.trim().orEmpty()
+    fun getTtsUploadMode(): String = aiGetString("tts.upload-mode", "url")?.trim().orEmpty()
 
-    fun chatAiThink(): Boolean = plugin.config.getBoolean("chat-ai.think", false)
+    fun chatAiThink(): Boolean = aiGetBoolean("chat-ai.think", false)
 
-    fun chatAiThinkLevel(): String = plugin.config.getString("chat-ai.think-level", "") ?: ""
+    fun chatAiThinkLevel(): String = aiGetString("chat-ai.think-level", "") ?: ""
 
-    fun chatAiThinkParam(): String = plugin.config.getString("chat-ai.think-param", "reasoning_effort") ?: "reasoning_effort"
+    fun chatAiThinkParam(): String = aiGetString("chat-ai.think-param", "reasoning_effort") ?: "reasoning_effort"
 
-    fun chatAiSystemPrompt(): String = plugin.config.getString("chat-ai.system-prompt", "") ?: ""
+    fun chatAiSystemPrompt(): String = aiChatSystemPrompt().ifBlank { aiGetString("chat-ai.system-prompt", "") ?: "" }
 
     fun chatAiTools(): List<String> =
         (plugin.config.getList("chat-ai.tools") ?: emptyList<Any>()).mapNotNull { it?.toString()?.trim() }
             .filter(String::isNotEmpty)
 
-    fun chatAiMaxContext(): Int = plugin.config.getInt("chat-ai.max-context", 30)
+    fun chatAiMaxContext(): Int = aiGetInt("chat-ai.max-context", 30)
 
-    fun chatAiCompressTarget(): Int = plugin.config.getInt("chat-ai.compress.target", 4000)
+    fun chatAiCompressTarget(): Int = aiGetInt("chat-ai.compress.target", 4000)
 
-    fun chatAiCompressKeep(): Int = plugin.config.getInt("chat-ai.compress.keep", 20)
+    fun chatAiCompressKeep(): Int = aiGetInt("chat-ai.compress.keep", 20)
 
-    fun chatAiSearchProvider(): String = plugin.config.getString("chat-ai.search.provider", "").orEmpty().ifBlank { plugin.config.getString("search.provider", "").orEmpty() }
+    fun chatAiSearchProvider(): String = aiGetString("chat-ai.search.provider", "").orEmpty().ifBlank { aiGetString("search.provider", "").orEmpty() }
 
-    fun chatAiSearchApiUrl(): String = plugin.config.getString("chat-ai.search.api-url", "").orEmpty().ifBlank { plugin.config.getString("search.api-url", "").orEmpty() }
+    fun chatAiSearchApiUrl(): String = aiGetString("chat-ai.search.api-url", "").orEmpty().ifBlank { aiGetString("search.api-url", "").orEmpty() }
 
-    fun chatAiSearchApiKey(): String = plugin.config.getString("chat-ai.search.api-key", "").orEmpty().ifBlank { plugin.config.getString("search.api-key", "").orEmpty() }
+    fun chatAiSearchApiKey(): String = aiGetString("chat-ai.search.api-key", "").orEmpty().ifBlank { aiGetString("search.api-key", "").orEmpty() }
 
     // ── 全局搜索 ──
 
-    fun searchProvider(): String = plugin.config.getString("search.provider", "none") ?: "none"
+    fun searchProvider(): String = aiGetString("search.provider", "none") ?: "none"
 
-    fun searchApiUrl(): String = plugin.config.getString("search.api-url", "") ?: ""
+    fun searchApiUrl(): String = aiGetString("search.api-url", "") ?: ""
 
-    fun searchApiKey(): String = plugin.config.getString("search.api-key", "") ?: ""
+    fun searchApiKey(): String = aiGetString("search.api-key", "") ?: ""
 
-    fun searchResultCount(): Int = plugin.config.getInt("search.result-count", 5).coerceIn(1, 10)
+    fun searchResultCount(): Int = aiGetInt("search.result-count", 5).coerceIn(1, 10)
 
-    fun searchFetchPages(): Boolean = plugin.config.getBoolean("search.fetch-pages", false)
+    fun searchFetchPages(): Boolean = aiGetBoolean("search.fetch-pages", false)
 
-    fun searchJsCode(): String = plugin.config.getString("search.js-code", "") ?: ""
+    fun searchJsCode(): String = aiGetString("search.js-code", "") ?: ""
 
     // ── 网络代理 ──
 
@@ -610,29 +765,29 @@ class ConfigManager(
         }
 
     fun isAgentFetchResultHidden(): Boolean =
-        plugin.config.getBoolean("agent.hide-fetch-results", true)
+        aiGetBoolean("agent.hide-fetch-results", true)
 
-    fun agentThink(): Boolean = plugin.config.getBoolean("agent.think", false)
+    fun agentThink(): Boolean = aiGetBoolean("agent.think", false)
 
     fun agentThinkVisibility(): String =
-        plugin.config.getString("agent.think-visibility")?.takeIf { it.isNotBlank() } ?: "log"
+        aiGetString("agent.think-visibility")?.takeIf { it.isNotBlank() } ?: "log"
 
-    fun agentThinkLevel(): String = plugin.config.getString("agent.think-level").orEmpty()
+    fun agentThinkLevel(): String = aiGetString("agent.think-level").orEmpty()
 
     fun agentThinkParam(): String =
-        plugin.config.getString("agent.think-param")?.takeIf { it.isNotBlank() } ?: "reasoning_effort"
+        aiGetString("agent.think-param")?.takeIf { it.isNotBlank() } ?: "reasoning_effort"
 
-    fun agentThinkGuide(): Boolean = plugin.config.getBoolean("agent.think-guide", false)
+    fun agentThinkGuide(): Boolean = aiGetBoolean("agent.think-guide", false)
 
-    fun agentThinkGuidePrompt(): String = plugin.config.getString("agent.think-guide-prompt").orEmpty()
+    fun agentThinkGuidePrompt(): String = aiGetString("agent.think-guide-prompt").orEmpty()
 
-    fun agentCompressTarget(): Int = plugin.config.getInt("agent.context.compress.target", 4000)
+    fun agentCompressTarget(): Int = aiGetInt("agent.context.compress.target", 4000)
 
-    fun agentCompressKeep(): Int = plugin.config.getInt("agent.context.compress.keep", 20)
+    fun agentCompressKeep(): Int = aiGetInt("agent.context.compress.keep", 20)
 
-    fun agentCompressPrompt(): String = plugin.config.getString("agent.context.compress.prompt").orEmpty()
+    fun agentCompressPrompt(): String = aiGetString("agent.context.compress.prompt").orEmpty()
 
-    fun agentTruncateDrop(): Int = plugin.config.getInt("agent.context.truncate.drop", 10)
+    fun agentTruncateDrop(): Int = aiGetInt("agent.context.truncate.drop", 10)
 
     fun bindingRequireGameVerification(): Boolean =
         plugin.config.getBoolean("binding.require-game-verification", true)

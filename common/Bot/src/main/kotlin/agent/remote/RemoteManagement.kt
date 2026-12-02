@@ -88,8 +88,12 @@ object RemoteManagement {
             if(active.allows("status.sync"))status["online"]=plugin.getOnlineList().size
             if(active.allows("players.sync"))status["players"]=plugin.getOnlineList().take(200)
             if(active.allows("chat.sync"))runCatching {plugin.remoteManagementOperation("chat.read",JSONObject().apply {put("limit",30)})?.get("entries")?.let {status["chat"]=it}}
+            val dataStore=RemoteDataStore(RemoteOperations.directory(plugin,active))
             val body=JSONObject().apply {
-                put("protocol",2);put("platform",plugin.getPlatform());put("version",plugin.getPluginVersion());put("capabilities",active.permissions.sorted());put("snapshot",RemoteSync.select(status,active.permissions));put("credentials",credentials);put("completed",store.pending());put("wait_ms",15000);put("temporary_requested",temporary.get()!=null)
+                put("protocol",2);put("platform",plugin.getPlatform());put("version",plugin.getPluginVersion());put("capabilities",active.permissions.sorted());put("snapshot",RemoteSync.select(status,active.permissions));
+                if(active.allows("storage.sync"))put("storage",dataStore.report())
+                if(active.allows("feedback.sync")&&dataStore.isLocal())put("publicFeedback",dataStore.publicFeedback())
+                put("credentials",credentials);put("completed",store.pending());put("wait_ms",15000);put("temporary_requested",temporary.get()!=null)
             }
             val response=request(active,body)
             lastSeen=System.currentTimeMillis()

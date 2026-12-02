@@ -9,15 +9,17 @@ import java.io.File
 class RemoteBackups(val directory: File) {
     val crypto=RemoteCrypto(directory)
     private val history=File(directory,"backups.json")
-    fun local(): Boolean=File(directory,"storage-mode").takeIf { it.isFile }?.readText()?.trim()=="local"
+    fun local(): Boolean=RemoteDataStore(directory).isLocal()
     fun prepare(text: String): JSONObject=JSONObject().apply {
         put("id",RemoteCrypto.nonce());put("at",System.currentTimeMillis());put("revision",RemoteCrypto.sha256(text));put("ciphertext",crypto.backup(text))
     }
     @Synchronized fun commit(backup: JSONObject){
+        if(local()){RemoteDataStore(directory).commitBackup(backup);return}
         val backups=read().toMutableList();backups.removeAll { it.getString("id")==backup.getString("id") };backups.add(backup)
         RemoteCrypto.atomic(history,JSON.toJSONString(backups.takeLast(2)))
     }
     @Synchronized fun read(): List<JSONObject> {
+        if(local())return RemoteDataStore(directory).backupEntries().map {entry->JSONObject().apply {put("id",entry.getString("id"));put("at",entry.getLongValue("created_at"));put("revision",entry.getString("revision"));put("ciphertext",entry.getString("ciphertext"))}}
         if(!history.isFile)return emptyList();require(history.length()<=1600000)
         return JSON.parseArray(history.readText(Charsets.UTF_8)).mapNotNull { it as? JSONObject }.takeLast(2)
     }

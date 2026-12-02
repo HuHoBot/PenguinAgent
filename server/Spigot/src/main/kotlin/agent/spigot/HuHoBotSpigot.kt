@@ -82,6 +82,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     private lateinit var configManager: ConfigManager
     private lateinit var serverNotifyManager: ServerNotifyManager
     private lateinit var offlineInventorySnapshots: OfflineInventorySnapshots
+    /** 玩家活跃统计（在线日历/签到/击杀死亡），绑定卡片使用；可空以便降级。 */
+    var activityStore: agent.spigot.inventory.ActivityStore? = null
+        private set
     private var scriptAddonLoader: ScriptAddonLoader? = null
     private var onlineListManager: OnlineListManager? = null
     private var chatLogManager: agent.spigot.chatlog.ChatLogManager? = null
@@ -149,6 +152,12 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         initializeOnlineListRenderer()
         restartChatLogRenderer()
         offlineInventorySnapshots = OfflineInventorySnapshots(this).also { it.start() }
+        activityStore = agent.spigot.inventory.ActivityStore(File(dataFolder, "data/activity.db")).also { it.start() }
+        // 外部变量（PlaceholderAPI）：背包图片文本支持 %...% 变量（复用既有反射接入，在线玩家才解析）
+        agent.spigot.inventory.InventoryRenderer.externalVariableResolver = { playerName, text ->
+            agent.spigot.integration.PlaceholderApiSupport.apply(playerName, text)
+        }
+        activityStore?.let { server.pluginManager.registerEvents(agent.spigot.inventory.ActivityListener(it), this) }
         initializeRuntime()
         serverNotifyManager = ServerNotifyManager(this, configManager).also { it.onServerStarted() }
         scheduleForceBindCheck()
@@ -235,6 +244,8 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         if (agent.chatlog.ChatLogBridge.handler === chatLogManager) agent.chatlog.ChatLogBridge.handler = null
         chatLogManager = null
         if (::offlineInventorySnapshots.isInitialized) offlineInventorySnapshots.close()
+        runCatching { activityStore?.stop() }
+        activityStore = null
         agent.spigot.inventory.SkinFetcher.close()
         agent.ai.JoinApproveManager.stop()
         agent.ai.GroupMemberVerifier.stop()
@@ -432,7 +443,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
             assetExecutor.execute {
                 if (stopping) return@execute
                 try {
-                    InventoryRenderer.init(runtimeDataFolder, custom, inventory, ender, fit)
+                    InventoryRenderer.init(runtimeDataFolder, custom, inventory, ender, fit, configManager.texturePack())
                     if (!stopping) log_info("背包图片资源已在后台准备完成")
                 } catch (error: Throwable) {
                     if (!stopping) log_warning("背包图片资源准备失败：${error.message}")
@@ -929,8 +940,16 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         }
     }.getOrElse { "不可用（${it.javaClass.simpleName}）" }
 
-    override fun remoteManagementOperation(operation: String, arguments: com.alibaba.fastjson.JSONObject): com.alibaba.fastjson.JSONObject? =
-        agent.spigot.remote.RemoteSpigotSupport.read(this,operation,arguments,::findInventorySnapshot,::formatItem,::describeItem)
+    override fun remoteManagementOperation(operation: String, arguments: com.alibaba.fastjson.JSONObject): com.alibaba.fastjson.JSONObject? {
+        // ai.yml 与 config.yml 分离；AI 配置读写走独立入口（受相同的本地授权门控约束）
+        if (operation == "ai.read" || operation == "ai.write") {
+            return agent.spigot.remote.AiConfigSupport.handle(this, operation, arguments)
+        }
+        if (operation == "memory.graph") {
+            return agent.spigot.remote.handleMemoryGraph(this, arguments)
+        }
+        return agent.spigot.remote.RemoteSpigotSupport.read(this,operation,arguments,::findInventorySnapshot,::formatItem,::describeItem)
+    }
 
     private fun findInventorySnapshot(playerName: String): InventorySnapshot? =
         offlineInventorySnapshots.find(playerName)
@@ -1151,6 +1170,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getFilterRegexList(): List<String> = configManager.filterRegexList()
     override fun getAdminMode(): AdminMode = configManager.adminMode()
     override fun getAdminList(): List<String> = configManager.adminOpenIds()
+    override fun removeGroupOpenId(openId: String): Boolean =
+        if (::configManager.isInitialized) configManager.removeGroupOpenId(openId) else false
+
     override fun getGroupOpenIdList(): List<String> = configManager.groupOpenIds()
     override fun isUpdateCheckEnabled(): Boolean = configManager.isUpdateCheckEnabled()
     override fun getUpdateCheckUrls(): String = configManager.updateCheckUrls()
@@ -1222,6 +1244,18 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
 
     override fun getFullAmount(): Boolean = configManager.fullForwardingByDefault()
     override fun getCommandList(): Map<String, Boolean> = configManager.commandSwitches()
+
+    override fun isCommandAllowedForGroup(command: String, groupId: String?, enabled: Boolean): Boolean {
+        if (!enabled) return false
+        if (!configManager.commandWildcardEnabled()) return false
+        val base = "commands.$command."
+        if (groupId != null) {
+            if (groupId in configManager.commandGroupList("$base.blacklist")) return false
+            val whitelist = configManager.commandGroupList("$base.whitelist")
+            if (whitelist.isNotEmpty() && groupId !in whitelist) return false
+        }
+        return true
+    }
     override fun getAuditBaseUrl(): String? = configManager.auditBaseUrl()
     override fun getAuditApiKey(): String? = configManager.auditApiKey()
     override fun getAuditModel(): String? = configManager.auditModel()
@@ -1267,6 +1301,27 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getAgentEnabled(): Boolean = configManager.agentEnabled()
     override fun getAgentBaseUrl(): String? = configManager.agentBaseUrl()
     override fun getAgentApiKey(): String? = configManager.agentApiKey()
+    override fun getAgentApiKeys(): List<String> = configManager.aiAgentKeys()
+    override fun getAgentFallbackModels(): List<String> = configManager.aiAgentFallbackModels()
+    override fun getAgentBackupBaseUrl(): String? = configManager.aiAgentBackupBaseUrl()
+    override fun getAgentBackupKeys(): List<String> = configManager.aiAgentBackupKeys()
+    override fun getAgentBackupModel(): String? = configManager.aiAgentBackupModel()
+    override fun getAgentWhitelist(): List<String> = configManager.aiAgentWhitelist()
+    override fun getAgentBlacklist(): List<String> = configManager.aiAgentBlacklist()
+    override fun getAgentParam(path: String): String? = configManager.aiParam(path)
+
+    override fun getAgentMemoryGraphEnabled(): Boolean = configManager.aiAgentMemoryGraphEnabled()
+    override fun getAgentMemoryBank(): String = configManager.aiAgentMemoryBank()
+    override fun getAgentMemoryGraphInject(): Int = configManager.aiAgentMemoryGraphInject()
+    override fun getOcrBaseUrl(): String? = configManager.aiOcrBaseUrl()
+    override fun getOcrApiKey(): String? = configManager.aiOcrApiKey()
+    override fun getOcrModel(): String? = configManager.aiOcrModel()
+    override fun getAsrBaseUrl(): String? = configManager.aiAsrBaseUrl()
+    override fun getAsrApiKey(): String? = configManager.aiAsrApiKey()
+    override fun getAsrModel(): String? = configManager.aiAsrModel()
+    override fun getImageGenBaseUrl(): String? = configManager.aiImageGenBaseUrl()
+    override fun getImageGenApiKey(): String? = configManager.aiImageGenApiKey()
+    override fun getImageGenModel(): String? = configManager.aiImageGenModel()
     override fun getAgentModel(): String? = configManager.agentModel()
     override fun getAgentCommandMode(): AgentCommandMode = configManager.agentCommandMode()
 
@@ -1288,6 +1343,13 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getChatAiEnabled(): Boolean = configManager.chatAiEnabled()
     override fun getChatAiBaseUrl(): String? = configManager.chatAiBaseUrl()
     override fun getChatAiApiKey(): String? = configManager.chatAiApiKey()
+    override fun getChatAiApiKeys(): List<String> = configManager.aiChatKeys()
+    override fun getChatAiFallbackModels(): List<String> = configManager.aiChatFallbackModels()
+    override fun getChatAiBackupBaseUrl(): String? = configManager.aiChatBackupBaseUrl()
+    override fun getChatAiBackupKeys(): List<String> = configManager.aiChatBackupKeys()
+    override fun getChatAiBackupModel(): String? = configManager.aiChatBackupModel()
+    override fun getChatAiWhitelist(): List<String> = configManager.aiChatWhitelist()
+    override fun getChatAiBlacklist(): List<String> = configManager.aiChatBlacklist()
     override fun getChatAiModel(): String? = configManager.chatAiModel()
     override fun getChatAiTrigger(): String = configManager.chatAiTrigger()
     override fun getChatAiThink(): Boolean = configManager.chatAiThink()

@@ -280,6 +280,15 @@ interface ConfigProvider {
     /** 按群解析的可用命令开关；默认等同全局。 */
     fun getCommandList(groupId: String?): Map<String, Boolean> =
         agent.state.GroupCommandConfigStore.effectiveCommandSwitches(groupId, getCommandList())
+            .mapValues { (command, enabled) -> isCommandAllowedForGroup(command, groupId, enabled) }
+
+    /**
+     * 命令的群级策略（config.yml commands 段深度定制）：
+     * - `commands.'*'.enable: false` 通配默认开关；
+     * - `commands.<命令>.blacklist: [群OpenID]` 黑名单（优先）；
+     * - `commands.<命令>.whitelist: [群OpenID]` 白名单（非空时仅名单内群可用）。
+     */
+    fun isCommandAllowedForGroup(command: String, groupId: String?, enabled: Boolean): Boolean = enabled
 
     /** 获取命令面板开关列表,命令名 -> 是否推送到 QQ 指令面板,默认为空 */
     fun getCommandMenuList(): Map<String, Boolean> {
@@ -338,6 +347,48 @@ interface ConfigProvider {
 
     /** Agent 允许的工具名列表；空 = 全部可用（工具名见 AgentTools）。 */
     fun getAgentTools(): List<String> = emptyList()
+
+    // ── ai.yml：密钥池 / 降级模型 / 备用 API / 黑白名单（空列表 = 跟随 config.yml 单值配置） ──
+
+    /** Agent 密钥池（完整列表，含主密钥）；空 = 只用 getAgentApiKey()。 */
+    fun getAgentApiKeys(): List<String> = emptyList()
+    /** Agent 降级模型列表；主模型失败后依次尝试。 */
+    fun getAgentFallbackModels(): List<String> = emptyList()
+    fun getAgentBackupBaseUrl(): String? = null
+    fun getAgentBackupKeys(): List<String> = emptyList()
+    fun getAgentBackupModel(): String? = null
+    /** Agent 白名单（openid / 群号）；空 = 不限制。 */
+    fun getAgentWhitelist(): List<String> = emptyList()
+    /** Agent 黑名单（优先于白名单）。 */
+    fun getAgentBlacklist(): List<String> = emptyList()
+
+    // ── 媒体管线（ai.yml media 节）：OCR / ASR / 图像生成，留空 = 关闭 ──
+    fun getOcrBaseUrl(): String? = null
+    fun getOcrApiKey(): String? = null
+    fun getOcrModel(): String? = null
+    fun getAsrBaseUrl(): String? = null
+    fun getAsrApiKey(): String? = null
+    fun getAsrModel(): String? = null
+    fun getImageGenBaseUrl(): String? = null
+    fun getImageGenApiKey(): String? = null
+    fun getImageGenModel(): String? = null
+
+    /** 蜘蛛网记忆库：为 Agent 提供记忆工具与自动注入；inject=0 表示不自动注入。 */
+    /** ai.yml params：原始字符串（数值转换由调用方处理）；null = 未配置。 */
+    fun getAgentParam(path: String): String? = null
+
+    fun getAgentMemoryGraphEnabled(): Boolean = false
+    fun getAgentMemoryBank(): String = "default"
+    fun getAgentMemoryGraphInject(): Int = 0
+
+    /** 聊天 AI 密钥池（完整列表，含主密钥）；空 = 只用 getChatAiApiKey()。 */
+    fun getChatAiApiKeys(): List<String> = emptyList()
+    fun getChatAiFallbackModels(): List<String> = emptyList()
+    fun getChatAiBackupBaseUrl(): String? = null
+    fun getChatAiBackupKeys(): List<String> = emptyList()
+    fun getChatAiBackupModel(): String? = null
+    fun getChatAiWhitelist(): List<String> = emptyList()
+    fun getChatAiBlacklist(): List<String> = emptyList()
 
     /** Agent 专属搜索 provider；空 = 不启用搜索。 */
     fun getAgentSearchProvider(): String = ""

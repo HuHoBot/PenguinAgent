@@ -444,6 +444,9 @@ object QClient {
         takePassiveSlot(groupOpenId, messageId)?.let { (id, seq) -> payload.setMsg_id(id).setMsg_seq(seq) }
     }
 
+    /** 每个群的连续发送失败计数：达到阈值自动从 bot.groups 移除（群已解散/机器人被移出）。 */
+    private val groupSendFailures = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     fun sendTextToGroup(groupOpenId: String, content: String) {
         if (!::starter.isInitialized) return
         if (content.isBlank()) return
@@ -456,9 +459,11 @@ object QClient {
             payload.setMsg_id(passive.first).setMsg_seq(passive.second)
         }
         Thread {
+            var delivered = false
             try {
                 try {
                     starter.bot.groupBaseV2.send(groupOpenId, JSON.toJSONString(payload), Channel.SEND_MESSAGE_HEADERS)
+                    delivered = true
                 } catch (first: Exception) {
                     // 发送失败自动重试一次（网络抖动/瞬时限频常见，第二次通常能成功）
                     Thread.sleep(500)
@@ -470,10 +475,23 @@ object QClient {
                     runCatching {
                         val activePayload = V2MsgData().setMsg_type(2).setMarkdown(markdown)
                         starter.bot.groupBaseV2.send(groupOpenId, JSON.toJSONString(activePayload), Channel.SEND_MESSAGE_HEADERS)
+                        delivered = true
                         plugin.log_warning("被动回复失败已回退主动发送: ${e.message}")
                     }.onFailure { plugin.log_error("向QQ群 $groupOpenId 发送消息失败: ${it.message}") }
                 } else {
                     plugin.log_error("向QQ群 $groupOpenId 发送消息失败: ${e.message}")
+                }
+                if (delivered) {
+                    groupSendFailures.remove(groupOpenId)
+                } else {
+                    // 连续多次投递失败视为群不可达（已解散/机器人被移出），自动移出 bot.groups
+                    val fails = groupSendFailures.merge(groupOpenId, 1, Int::plus) ?: 1
+                    if (fails >= 5) {
+                        groupSendFailures.remove(groupOpenId)
+                        if (plugin.removeGroupOpenId(groupOpenId)) {
+                            plugin.log_error("群 $groupOpenId 连续 $fails 次发送失败，已自动从 bot.groups 移除；如需恢复请重新添加该群")
+                        }
+                    }
                 }
             }
         }.start()

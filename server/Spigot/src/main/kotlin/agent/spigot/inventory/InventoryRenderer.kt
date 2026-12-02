@@ -128,7 +128,8 @@ object InventoryRenderer {
         customEnabled: Boolean = false,
         inventoryFile: String = "inventory.png",
         enderChestFile: String = "",
-        fit: String = "cover"
+        fit: String = "cover",
+        texturePack: String = ""
     ) {
         fun stamp(name: String): List<Any> {
             val file = File(File(dataFolder, "inventory/backgrounds"), name)
@@ -140,7 +141,11 @@ object InventoryRenderer {
         if (System.getProperty("java.awt.headless") == null) {
             System.setProperty("java.awt.headless", "true")
         }
+        customTextureDir = File(dataFolder, "inventory-textures")
+        selectedPack = texturePack
+        packStamp = -1
         textureCache.clear()
+        customTextureCache.clear()
         playerHeadCache.clear()
         fallbackTexture = loadResource("$RESOURCE_ROOT/fallback/unknown.png")
 
@@ -290,13 +295,16 @@ object InventoryRenderer {
             g.color = Color(38, 54, 76)
             g.font = agent.spigot.manager.FontManager.font(uiFontFamily, Font.BOLD, 28)
             val meta = item.itemMeta
-            val name = if (meta?.hasDisplayName() == true) meta.displayName else item.type.name.lowercase().replace('_', ' ')
-            g.drawString(name.replace(Regex("§."), ""), 350, 136)
+            val name = if (meta?.hasDisplayName() == true) meta.displayName ?: "" else item.type.name.lowercase().replace('_', ' ')
+            // 名称与 lore 保留 Minecraft 颜色（§ 码/§x 十六进制/新版 JSON 组件），并展开 {player}/{server}/{online}/{time} 与外部变量（如 PlaceholderAPI）
+            val offlinePlayer = Bukkit.getPlayerExact(snapshot.playerName) == null
+            drawColored(g, expandVariables(flattenComponent(name), snapshot, offlinePlayer), 350, 136, agent.spigot.manager.FontManager.font(uiFontFamily, Font.BOLD, 28), Color(38, 54, 76))
             g.font = agent.spigot.manager.FontManager.font(uiFontFamily, Font.PLAIN, 22)
+            g.color = Color(38, 54, 76)
             g.drawString("数量：${item.amount}    耐久：${durabilityText(item)}", 350, 178)
             var y = 222
             meta?.lore?.take(8)?.forEach { line ->
-                g.drawString(line.replace(Regex("§."), "").take(42), 350, y)
+                drawColored(g, expandVariables(flattenComponent(line), snapshot, offlinePlayer).take(60), 350, y, agent.spigot.manager.FontManager.font(uiFontFamily, Font.PLAIN, 22), Color(58, 74, 96))
                 y += 28
             }
             if (meta?.hasEnchants() == true) {
@@ -424,6 +432,198 @@ object InventoryRenderer {
         value
     }.getOrNull()
 
+    /** 服主自定义纹理目录：data/inventory-textures；init 时赋值。 */
+    @Volatile private var customTextureDir: java.io.File? = null
+    /** 自定义纹理缓存（文件以最后修改时间参与缓存键，改图即时生效）。 */
+    private val customTextureCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, BufferedImage>?>()
+
+    /** 材质包（zip 或已解压目录）缓存：包名 → 贴图键 → 图。键形如 minecraft:diamond_sword 或 diamond_sword。 */
+    @Volatile private var packTextures: Map<String, BufferedImage>? = null
+    @Volatile private var packStamp: Long = -1
+    @Volatile private var selectedPack: String = ""
+
+    private fun texturesDir(): java.io.File? = customTextureDir?.parentFile?.let { java.io.File(it.parentFile.parentFile, "inventory-textures") }
+
+    /**
+     * 扫描 data/inventory-textures/ 下的材质包：*.zip 直接按资源包结构读取
+     * （assets/<命名空间>/textures/{item,block}/<路径>.png），子目录视为已解压的包。
+     * selectedPack 非空时只加载该文件名；空 = 合并全部包（按文件名排序，后加载覆盖）。
+     */
+    private fun packTexturesFor(selected: String): Map<String, BufferedImage> {
+        val dir = texturesDir() ?: return emptyMap()
+        if (!dir.isDirectory) return emptyMap()
+        var stamp = dir.listFiles()?.maxOfOrNull { it.lastModified() } ?: 0L
+        if (packTextures != null && stamp == packStamp && selected == selectedPack) return packTextures ?: emptyMap()
+        val zips = dir.listFiles { f -> f.isFile && (f.name.endsWith(".zip") || f.name.endsWith(".jar")) }
+            ?.sortedBy { it.name } ?: emptyList()
+        val folders = dir.listFiles { f -> f.isDirectory }?.sortedBy { it.name } ?: emptyList()
+        val chosen = if (selected.isNotBlank()) zips.filter { it.name.equals(selected, true) } else zips
+        val chosenFolders = if (selected.isNotBlank()) folders.filter { it.name.equals(selected, true) } else folders
+        val map = HashMap<String, BufferedImage>()
+        fun put(key: String, bytes: ByteArray) {
+            runCatching { javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(bytes)) }
+                .getOrNull()?.let { map[key.lowercase()] = it }
+        }
+        for (zip in chosen) runCatching {
+            java.util.zip.ZipFile(zip).use { zf ->
+                for (entry in zf.entries()) {
+                    if (entry.isDirectory) continue
+                    val p = entry.name
+                    val m = Regex("assets/([^/]+)/textures/(?:item|block)/(.+)\\.png$").find(p) ?: continue
+                    val (ns, rest) = m.destructured
+                    put("$ns:${rest.removeSuffix(".png")}", zf.getInputStream(entry).readBytes())
+                }
+            }
+        }
+        for (folder in chosenFolders) runCatching {
+            folder.walkTopDown().filter { it.isFile && it.name.endsWith(".png") }.forEach { f ->
+                val p = f.relativeTo(folder).path.replace('\\', '/')
+                val m = Regex("assets/([^/]+)/textures/(?:item|block)/(.+)\\.png$").find(p) ?: return@forEach
+                val (ns, rest) = m.destructured
+                put("$ns:${rest.removeSuffix(".png")}", f.readBytes())
+            }
+        }
+        packStamp = stamp; selectedPack = selected
+        packTextures = map
+        return map
+    }
+
+    /** 材质包查找：完整键 minecraft:diamond_sword → 短键 diamond_sword。 */
+    private fun packTexture(item: Material): BufferedImage? {
+        val packs = packTexturesFor(selectedPack)
+        if (packs.isEmpty()) return null
+        val key = item.key.key
+        return packs["$key"] ?: packs["minecraft:$key"] ?: packs[key.substringAfter(':')]
+    }
+
+    /** 读取服主放在 data/inventory-textures/ 里的物品贴图；无则返回 null。 */
+    private fun loadCustomTexture(item: Material): BufferedImage? {
+        val dir = customTextureDir ?: return null
+        if (!dir.isDirectory) return null
+        for (name in listOf(item.name + ".png", item.name.lowercase() + ".png", item.key.key + ".png")) {
+            val f = java.io.File(dir, name)
+            if (!f.isFile) continue
+            val stamp = f.lastModified()
+            val cached = customTextureCache[name]
+            if (cached != null && cached.first == stamp) return cached.second
+            val image = runCatching { javax.imageio.ImageIO.read(f) }.getOrNull()
+            customTextureCache[name] = image?.let { stamp to it }
+            return image
+        }
+        return null
+    }
+
+    /**
+     * 彩色文本绘制：解析 §0-9/a-f 颜色与 §l/§o/§m/§n 样式码，
+     * 逐段设置颜色与字体后绘制；支持 MC 十六进制段（§x§R§R§G§G§B§B）。
+     * @return 结束时的 x 坐标（便于拼接）。
+     */
+    private val mcPalette = mapOf(
+        '0' to Color(0x00,0x00,0x00),'1' to Color(0x00,0x00,0xAA),'2' to Color(0x00,0xAA,0x00),'3' to Color(0x00,0xAA,0xAA),
+        '4' to Color(0xAA,0x00,0x00),'5' to Color(0xAA,0x00,0xAA),'6' to Color(0xFF,0xAA,0x00),'7' to Color(0xAA,0xAA,0xAA),
+        '8' to Color(0x55,0x55,0x55),'9' to Color(0x55,0x55,0xFF),'a' to Color(0x55,0xFF,0x55),'b' to Color(0x55,0xFF,0xFF),
+        'c' to Color(0xFF,0x55,0x55),'d' to Color(0xFF,0x55,0xFF),'e' to Color(0xFF,0xFF,0x55),'f' to Color(0xFF,0xFF,0xFF))
+    private fun drawColored(g: Graphics2D, text: String, x: Int, y: Int, base: Font, defaultColor: Color): Int {
+        // 新版物品组件：displayName 可能是 JSON 文本组件（color/bold/italic/extras）——先展平为带 § 的旧式串
+        val flattened = flattenComponent(text)
+        return drawLegacyColored(g, flattened, x, y, base, defaultColor)
+    }
+
+    /**
+     * 新版物品文本组件（1.20.5+ components）解析：
+     * 接受 {"text":"...","color":"#RRGGBB","bold":true,"extra":[...]}、组件数组或纯字符串。
+     * 颜色支持十六进制 #RRGGBB 与 MC 命名色；统一转成 § 段后再走旧式绘制。
+     */
+    private fun flattenComponent(text: String): String {
+        val trimmed = text.trim()
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return text
+        return runCatching {
+            val json = com.alibaba.fastjson.JSON.parse(trimmed)
+            buildString { appendComponent(json) }
+        }.getOrDefault(text)
+    }
+
+    private val namedMcColors = mapOf(
+        "black" to '0',"dark_blue" to '1',"dark_green" to '2',"dark_aqua" to '3',"dark_red" to '4',
+        "dark_purple" to '5',"gold" to '6',"gray" to '7',"dark_gray" to '8',"blue" to '9',
+        "green" to 'a',"aqua" to 'b',"red" to 'c',"light_purple" to 'd',"yellow" to 'e',"white" to 'f')
+
+    private fun StringBuilder.appendComponent(node: Any) {
+        when (node) {
+            is com.alibaba.fastjson.JSONArray -> node.forEach { appendComponent(it) }
+            is String -> append(node)
+            is com.alibaba.fastjson.JSONObject -> {
+                val color = node.getString("color")
+                if (color != null) {
+                    if (color.startsWith("#") && Regex("#[0-9a-fA-F]{6}").matches(color)) {
+                        // 十六进制色转 §x 段（渲染器已支持）
+                        append("§x"); color.drop(1).lowercase().forEach { append('§'); append(it) }
+                    } else namedMcColors[color.lowercase()]?.let { append('§'); append(it) }
+                }
+                node.getBoolean("bold")?.let { append(if (it) "§l" else "§r") }
+                node.getBoolean("italic")?.let { append(if (it) "§o" else "§r") }
+                append(node.getString("text") ?: "")
+                node.getJSONArray("extra")?.forEach { appendComponent(it) }
+            }
+        }
+    }
+
+    /** 外部变量解析器（如 PlaceholderAPI）；由平台在启动时注入，null = 无。 */
+    @Volatile var externalVariableResolver: ((playerName: String, text: String) -> String?)? = null
+
+    /** 内置变量 + 外部解析器（PAPI 等）。offline=true 时跳过外部解析（离线快照无法安全求值）。 */
+    private fun expandVariables(text: String, snapshot: InventorySnapshot?, offline: Boolean): String {
+        var out = text
+            .replace("{player}", snapshot?.playerName ?: "")
+            .replace("{server}", runCatching { Bukkit.getServer().name }.getOrDefault(""))
+            .replace("{online}", runCatching { Bukkit.getOnlinePlayers().size.toString() }.getOrDefault(""))
+            .replace("{time}", java.time.LocalTime.now().withNano(0).toString())
+        if (!offline) {
+            externalVariableResolver?.let { resolver ->
+                out = resolver(snapshot?.playerName ?: "", out) ?: out
+            }
+        }
+        return out
+    }
+
+    private fun drawLegacyColored(g: Graphics2D, text: String, x: Int, y: Int, base: Font, defaultColor: Color): Int {
+        var px = x
+        var color = defaultColor
+        var bold = false; var italic = false
+        val plain = Font(base.family, Font.PLAIN, base.size)
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '§' && i + 1 < text.length) {
+                when (val code = text[i + 1].lowercaseChar()) {
+                    'l' -> bold = true
+                    'o' -> italic = true
+                    'n' -> {} // 下划线由字体近似处理，暂不加下划线
+                    'm' -> {} // 删除线同理
+                    'r' -> { color = defaultColor; bold = false; italic = false }
+                    in mcPalette -> color = mcPalette[code]!!
+                    'x' -> if (i + 13 < text.length) {
+                        val hex = buildString { for (k in 1..12 step 2) append(text[i + 1 + k]) }
+                        if (hex.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) {
+                            color = Color(Integer.parseInt(hex, 16)); i += 13
+                        }
+                    }
+                }
+                i += 2; continue
+            }
+            var style = Font.PLAIN
+            if (bold) style = style or Font.BOLD
+            if (italic) style = style or Font.ITALIC
+            g.font = Font(plain.family, style, base.size)
+            g.color = color
+            // 逐字符绘制以支持段内换色
+            g.drawString(c.toString(), px, y)
+            px += g.fontMetrics.charWidth(c)
+            i++
+        }
+        return px
+    }
+
     private fun getTexture(item: ItemStack): BufferedImage? {
         dynamicPlayerHead(item)?.let { return it }
         if (item.type == Material.LEATHER_HELMET || item.type == Material.LEATHER_CHESTPLATE ||
@@ -437,6 +637,10 @@ object InventoryRenderer {
         }
         val key = item.type.key.toString()
         textureCache[key]?.let { return it }
+        // 材质包（zip/目录，资源包标准结构）优先；其次单文件自定义纹理；最后内置渲染
+        packTexture(item.type)?.let { return textureCache.putIfAbsent(key, it) ?: it }
+        val custom = runCatching { loadCustomTexture(item.type) }.getOrNull()
+        if (custom != null) return textureCache.putIfAbsent(key, custom) ?: custom
         val loaded = loadTexture(item.type) ?: fallbackTexture ?: return null
         return textureCache.putIfAbsent(key, loaded) ?: loaded
     }

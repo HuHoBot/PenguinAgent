@@ -10,9 +10,9 @@ class ConfigRetentionTest {
     @Test fun bundledDefaultsAreUniqueAndAlreadyAcceptANoopUpgrade() {
         val upgraded = ConfigUpgrade.transform(configText, configText)
         val c = YamlConfiguration().apply { loadFromString(upgraded) }
-        assertEquals(15,c.getInt("agent.max-steps"))
-        assertEquals(300,c.getInt("agent.max-wait-seconds"))
-        assertEquals(emptyList<String>(),c.getStringList("agent.tools"))
+        // AI 配置已整体迁入 ai.yml；config.yml 不再包含 agent 段
+        assertFalse(c.contains("agent.max-steps"),"agent.max-steps 应已迁出到 ai.yml")
+        assertEquals(emptyList<String>(),c.getStringList("message.passive-reply.enhanced-groups"))
         assertEquals(emptyList<String>(),c.getStringList("message.passive-reply.enhanced-groups"))
         assertEquals(upgraded,ConfigUpgrade.transform(upgraded,configText))
     }

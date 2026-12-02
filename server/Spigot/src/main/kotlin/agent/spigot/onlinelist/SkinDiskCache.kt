@@ -12,9 +12,20 @@ object SkinDiskCache {
     private val failed = ConcurrentHashMap<String, Long>()
 
     fun configure(dataFolder: File?) {
-        val dir = dataFolder?.resolve("skin-cache")
-        if (dir != null) dir.mkdirs()
-        directory = dir
+        // 缓存统一放 data/skin-cache；旧版把 skin-cache 放在插件主目录，这里自动迁移后删除旧目录
+        val data = dataFolder?.resolve("data")?.resolve("skin-cache")
+        if (data != null) data.mkdirs()
+        val legacy = dataFolder?.resolve("skin-cache")
+        if (legacy?.isDirectory == true && data != null) {
+            runCatching {
+                legacy.listFiles()?.forEach { file ->
+                    val target = java.io.File(data, file.name)
+                    if (!target.exists()) java.nio.file.Files.move(file.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
+                legacy.deleteRecursively()
+            }
+        }
+        directory = data
     }
 
     private fun key(url: String): String = MessageDigest.getInstance("SHA-256")

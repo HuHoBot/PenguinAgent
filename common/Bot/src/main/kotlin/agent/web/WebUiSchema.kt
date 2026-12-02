@@ -202,52 +202,17 @@ object WebUiSchema {
         )
     )
 
-    private val AUDIT_SECTION = SectionSpec(
-        key = "audit",
-        title = "内容审核",
-        description = "转发前的内容审核。填入 OpenAI 兼容接口后会先做本地敏感词检测、再送审；留空则只做本地检测。",
+    private val MODERATION_SECTION = SectionSpec(
+        key = "moderation",
+        title = "消息管控与审核开关",
+        description = "本地敏感词与黑名单等管控开关（审核 API 的地址与密钥在 AI 配置 ai.yml 中）。",
         fields = listOf(
-            FieldSpec("audit.base-url", "审核接口地址", "text", "OpenAI 兼容审核服务地址；留空仅本地敏感词首检"),
-            FieldSpec("audit.api-key", "审核 API Key", "password", "审核服务密钥"),
-            FieldSpec("audit.model", "审核模型", "text", "审核使用的模型名", placeholder = "gpt-4o-mini"),
             FieldSpec("moderation.sensitive-words.ai-review", "AI 二次审核", "boolean", "先用本地词表，再让审核模型判断；网络失败不单独拦截"),
             FieldSpec("moderation.sensitive-words.auto-recall", "违规消息自动撤回", "boolean", "尝试撤回违规入站消息；需群管理权限且受平台两分钟时限限制"),
             FieldSpec("moderation.sensitive-words.allow-none", "完全无内置词表", "boolean", "默认关闭；打开后仅使用自定义词表，不能绕过平台审核或权限，风险由服主承担"),
             FieldSpec("moderation.sensitive-words.notify-user", "命中后提示用户", "boolean", "默认关闭=只静默撤回；开启后撤回并 @ 提醒触发者"),
             FieldSpec("moderation.blacklist", "QQ 成员黑名单", "list", "黑名单成员的 QQ OpenID（每行一个）；这是群成员黑名单，不是违禁词表"),
             FieldSpec("moderation.block-messages", "忽略黑名单消息", "boolean", "直接忽略黑名单用户的消息，不转发也不触发命令")
-        )
-    )
-
-    private val AGENT_SECTION = SectionSpec(
-        key = "agent",
-        title = "AI Agent",
-        description = "让群友用自然语言指挥服务器（/agent）。可查插件、执行命令等；命令执行建议保持手动审批，避免误操作。",
-        fields = listOf(
-            FieldSpec("agent.enabled", "启用 Agent", "boolean", "关闭后 /agent 命令不可用"),
-            FieldSpec("agent.base-url", "接口地址", "text", "OpenAI 兼容接口地址"),
-            FieldSpec("agent.api-key", "接口密钥", "password", "AI 接口密钥"),
-            FieldSpec("agent.model", "模型名", "text", "使用的模型", placeholder = "gpt-4o-mini"),
-            FieldSpec("agent.max-steps", "每次任务最大步数", "number", "1..100；默认15，审批或休眠后继续累计"),
-            FieldSpec("agent.max-wait-seconds", "单次等待上限秒数", "number", "1..86400；默认300，7200可等待两小时；不阻塞tick，重启不恢复"),
-            FieldSpec("agent.max-tokens", "生成 token 上限", "number", "0 使用上游默认值"),
-            FieldSpec("agent.timeout-seconds", "模型请求超时秒数", "number", "30..600，不是任务总时长"),
-            FieldSpec("agent.system-prompt", "身份描述", "textarea", "留空用默认身份，当前服务器与工具权限规则仍会附加"),
-            FieldSpec("agent.tools", "工具白名单", "list", "空列表允许全部工具；例如 calculate、random_choice、sleep、get_online_list"),
-            FieldSpec("agent.command-mode", "命令执行模式", "select", "manual=手动审批；auto=自动执行", options = listOf("manual", "auto")),
-            FieldSpec("agent.hide-fetch-results", "不在群聊输出获取类结果", "boolean", "开启后获取插件列表、命令帮助、服务器日志等结果只交给 AI，不在群里发卡片"),
-        FieldSpec("agent.think", "深度思考", "boolean", "原生推理模型用：开启后才向接口附加思考参数，需同时配好推理设置与参数名；与思考引导互斥，开启思考引导后本项不生效"),
-        FieldSpec("agent.think-visibility", "思考展示方式", "select", "思考过程往哪儿送：log=只写日志（默认）/ group=只发 QQ 群 / both=都发", options = listOf("log", "group", "both")),
-        FieldSpec("agent.think-param", "思考参数名", "select", "按模型厂商选择传给接口的思考参数名", options = listOf("reasoning_effort", "effort", "thinking_level", "reasoning.effort", "thinking.type", "thinking_budget", "enable_thinking")),
-        FieldSpec("agent.think-level", "推理设置", "text", "档位 none/minimal/low/medium/high/xhigh/max，也可填整数 token 预算或 true/false；留空不附加思考参数", placeholder = "medium"),
-        FieldSpec("agent.think-guide", "思考引导", "boolean", "非推理模型用：追加提示词让模型用 [思考] 模拟深度思考；与深度思考互斥，开启后深度思考相关设置不生效"),
-        FieldSpec("agent.think-guide-prompt", "思考引导提示词", "textarea", "留空则使用代码内置默认值"),
-        FieldSpec("agent.context.compress.target", "压缩目标 token", "number", "上下文压缩后的目标 token 数，兼作压缩结果的校验上限"),
-        FieldSpec("agent.context.compress.keep", "压缩保留条数", "number", "压缩时原样保留的最近消息条数"),
-        FieldSpec("agent.context.compress.prompt", "压缩提示词", "textarea", "支持 {target} 占位符，留空则使用代码内置默认值"),
-        FieldSpec("agent.context.truncate.drop", "默认删除条数", "number", "/删除信息 未指定条数时默认删除的条数"),
-        FieldSpec("agent.memory.enabled", "长期记忆", "boolean", "AI 可把重要信息存入记忆文件，下次会话仍记得；按群隔离，纯 YAML 文件"),
-        FieldSpec("agent.memory.max-items", "每群记忆上限", "number", "10–2000，超过后丢弃最旧的记忆")
         )
     )
 
@@ -351,64 +316,8 @@ object WebUiSchema {
             FieldSpec("inventory.render.custom-background.enabled", "启用自定义背景", "boolean", "关闭后使用内置背景"),
             FieldSpec("inventory.render.custom-background.inventory-file", "背包背景文件", "text", "放在 data/inventory/backgrounds/ 下的文件名"),
             FieldSpec("inventory.render.custom-background.ender-chest-file", "末影箱背景文件", "text", "留空时沿用背包背景"),
-            FieldSpec("inventory.render.custom-background.fit", "背景适配", "select", "cover 裁切铺满；stretch 拉伸到画布", options = listOf("cover", "stretch"))
-        )
-    )
-
-    private val CHAT_AI_SECTION = SectionSpec(
-        key = "chat-ai",
-        title = "群聊 AI",
-        description = "群里用触发词或 @ 机器人与 AI 聊天，带群内上下文。接口填 OpenAI 兼容地址即可。",
-        fields = listOf(
-            FieldSpec("chat-ai.enabled", "启用群聊 AI", "boolean", "关闭后群聊 AI 不响应"),
-            FieldSpec("chat-ai.base-url", "接口地址", "text", "OpenAI 兼容接口地址，通常填到 /v1"),
-            FieldSpec("chat-ai.api-key", "接口密钥", "password", "AI 服务密钥"),
-            FieldSpec("chat-ai.model", "模型名", "text", "需与服务提供方一致"),
-            FieldSpec("chat-ai.trigger", "触发词（已废弃）", "text", "现在必须 @机器人 + 非指令消息才触发聊天 AI；此项仅在消息以它开头时自动剥掉，兼容旧习惯；不 @ 不会触发"),
-            FieldSpec("chat-ai.system-prompt", "系统提示词", "textarea", "留空则使用内置提示词"),
-            FieldSpec("chat-ai.tools", "工具白名单", "list", "空列表允许全部工具；例如 search、get_server_status"),
-            FieldSpec("chat-ai.max-context", "最大上下文条数", "number", "群聊上下文保留的消息数"),
-            FieldSpec("chat-ai.think", "深度思考", "boolean", "原生推理模型用，需同时配置思考参数"),
-            FieldSpec("chat-ai.think-level", "推理设置", "text", "none/minimal/low/medium/high/xhigh/max 或整数 token 预算"),
-            FieldSpec("chat-ai.think-param", "思考参数名", "select", "按模型厂商选择", options = listOf("reasoning_effort", "effort", "thinking_level", "reasoning.effort", "thinking.type", "thinking_budget", "enable_thinking")),
-            FieldSpec("chat-ai.compress.target", "压缩目标 token", "number", "上下文压缩后的目标长度"),
-            FieldSpec("chat-ai.compress.keep", "压缩保留条数", "number", "压缩时原样保留的最近消息数")
-        )
-    )
-
-    private val TTS_SECTION = SectionSpec(
-        key = "tts",
-        title = "语音合成 TTS",
-        description = "把 AI 回复合成语音发到群。支持预制音色、自然语言描述音色与克隆音色三种模式。",
-        fields = listOf(
-            FieldSpec("tts.enabled", "启用 TTS", "boolean", "关闭后 speak_tts 工具不可用"),
-            FieldSpec("tts.base-url", "接口地址", "text", "OpenAI 兼容接口，通常填到 /v1"),
-            FieldSpec("tts.api-key", "接口密钥", "password", "TTS 服务密钥"),
-            FieldSpec("tts.public-base-url", "公网地址", "text", "QQ 服务器通过它拉取音频；upload-mode=url 时需要"),
-            FieldSpec("tts.upload-mode", "上传方式", "select", "url=需要公网地址；qq-upload=尝试通过 QQ 上传", options = listOf("url", "qq-upload")),
-            FieldSpec("tts.format", "音频格式", "text", "如 wav、mp3"),
-            FieldSpec("tts.max-per-turn", "每轮最多条数", "number", "同一轮对话允许合成的语音条数"),
-            FieldSpec("tts.preset-model", "预制音色模型", "text", "mode=preset 时使用"),
-            FieldSpec("tts.preset-default-voice", "默认预制音色", "text", "未指定 voice 时使用"),
-            FieldSpec("tts.natural-model", "自然音色模型", "text", "mode=natural 时使用"),
-            FieldSpec("tts.natural-default-voice", "默认音色描述", "text", "未指定 description 时使用"),
-            FieldSpec("tts.clone-model", "克隆音色模型", "text", "mode=clone 时使用"),
-            FieldSpec("tts.clone-voices-dir", "克隆音色目录", "text", "相对 data/ 目录，存放参考音频"),
-            FieldSpec("tts.clone-default-voice", "默认克隆音色", "text", "默认参考音频文件名")
-        )
-    )
-
-    private val SEARCH_SECTION = SectionSpec(
-        key = "search",
-        title = "联网搜索",
-        description = "AI 联网搜索。选定服务商后通常只需填 API Key，接口地址由插件内置；custom/js 可自定义。",
-        fields = listOf(
-            FieldSpec("search.provider", "搜索服务商", "select", "none/exa/brave/jina/pmeta/zhipu/doubao/deepseek/custom/js", options = listOf("none", "exa", "brave", "jina", "pmeta", "zhipu", "doubao", "deepseek", "custom", "js")),
-            FieldSpec("search.api-key", "API Key", "password", "搜索服务密钥"),
-            FieldSpec("search.api-url", "自定义接口地址", "text", "仅 provider=custom 时必填"),
-            FieldSpec("search.result-count", "结果条数", "number", "1–10，返回给 AI 的搜索结果数量"),
-            FieldSpec("search.fetch-pages", "抓取网页正文", "boolean", "部分服务商支持，如 Exa、Jina、Brave"),
-            FieldSpec("search.js-code", "JS 自定义搜索代码", "textarea", "仅 provider=js 时使用；可用全局函数 search(url, options) 发请求")
+            FieldSpec("inventory.render.custom-background.fit", "背景适配", "select", "cover 裁切铺满；stretch 拉伸到画布", options = listOf("cover", "stretch")),
+            FieldSpec("inventory.render.texture-pack", "背包图片材质包", "text", "data/inventory-textures/ 下的 zip/目录文件名（客户端资源包结构）；留空加载全部丢入的包"),
         )
     )
 
@@ -499,11 +408,7 @@ object WebUiSchema {
         FILTER_SECTION,
         ADMIN_SECTION,
         FEATURES_SECTION,
-        AUDIT_SECTION,
-        AGENT_SECTION,
-        CHAT_AI_SECTION,
-        TTS_SECTION,
-        SEARCH_SECTION,
+        MODERATION_SECTION,
         NETWORK_SECTION,
         JOIN_APPROVE_SECTION,
         COMMANDS_SECTION,

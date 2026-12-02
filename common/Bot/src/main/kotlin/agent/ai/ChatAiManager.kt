@@ -47,6 +47,10 @@ object ChatAiManager {
             plugin.log_warning("聊天 AI 已收到消息但配置不完整（chat-ai.enabled/base-url/api-key），本次未处理")
             return false
         }
+        // 黑白名单（ai.yml）：黑名单优先；白名单非空时仅名单内身份可用
+        if (!AiAccess.allow(plugin.getChatAiWhitelist(), plugin.getChatAiBlacklist(), senderOpenId, groupOpenId)) {
+            return false
+        }
         // 新一轮对话：重置该群的 TTS 每轮次数
         TtsManager.beginTurn(groupOpenId)
         var text = content.trim()
@@ -160,8 +164,26 @@ object ChatAiManager {
         val thinkParam: String,
         val systemPrompt: String,
         val allowedTools: List<String>,
-        val search: SearchProvider.Config?
-    )
+        val search: SearchProvider.Config?,
+        val extraApiKeys: List<String> = emptyList(),
+        val fallbackModels: List<String> = emptyList(),
+        val backupBaseUrl: String? = null,
+        val backupApiKeys: List<String> = emptyList(),
+        val backupModel: String? = null
+    ) {
+        fun endpointChain(): AiEndpointChain {
+            val keys = listOf(apiKey) + extraApiKeys.map { it.trim() }.filter { it.isNotEmpty() && it != apiKey }
+            val models = listOf(model) + fallbackModels.map { it.trim() }.filter { it.isNotEmpty() && it != model }
+            val primary = AiEndpoint(baseUrl, keys, models)
+            val backupBase = backupBaseUrl?.trim().orEmpty()
+            val backup = if (backupBase.isBlank()) null else AiEndpoint(
+                baseUrl = backupBase,
+                keys = (backupApiKeys.map { it.trim() }.filter(String::isNotEmpty)).ifEmpty { keys },
+                models = listOfNotNull(backupModel?.trim()?.takeIf(String::isNotEmpty)).ifEmpty { models }
+            )
+            return if (backup == null) AiEndpointChain(listOf(primary)) else AiEndpointChain(listOf(primary, backup))
+        }
+    }
 
     private fun config(): ChatAiConfig? {
         val plugin = BotShared.getPluginOrNull() ?: return null
@@ -187,13 +209,18 @@ object ChatAiManager {
             thinkParam = plugin.getChatAiThinkParam(),
             systemPrompt = plugin.getChatAiSystemPrompt().trim(),
             allowedTools = plugin.getChatAiTools(),
-            search = search
+            search = search,
+            extraApiKeys = plugin.getChatAiApiKeys(),
+            fallbackModels = plugin.getChatAiFallbackModels(),
+            backupBaseUrl = plugin.getChatAiBackupBaseUrl(),
+            backupApiKeys = plugin.getChatAiBackupKeys(),
+            backupModel = plugin.getChatAiBackupModel()
         )
     }
 
     private fun buildClient(config: ChatAiConfig): AgentApiClient =
-        if (config.think) AgentApiClient(config.baseUrl, config.apiKey, config.model, config.thinkLevel, config.thinkParam)
-        else AgentApiClient(config.baseUrl, config.apiKey, config.model)
+        if (config.think) AgentApiClient(config.baseUrl, config.apiKey, config.model, config.thinkLevel, config.thinkParam, chain = config.endpointChain())
+        else AgentApiClient(config.baseUrl, config.apiKey, config.model, chain = config.endpointChain())
 
     private fun buildTools(plugin: HuHoBot, config: ChatAiConfig): JSONArray? {
         val allowed = config.allowedTools

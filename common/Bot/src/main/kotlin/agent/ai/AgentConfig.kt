@@ -59,11 +59,39 @@ class AgentConfig(
     /** JS 自定义搜索代码（provider=js 时使用）。 */
     val searchJsCode: String = "",
     /** 自定义请求头（网关鉴权、防套话标记等），随每次模型请求发送。 */
-    val extraHeaders: Map<String, String> = emptyMap()
+    val extraHeaders: Map<String, String> = emptyMap(),
+    /** 密钥池：主密钥之外的备用密钥（ai.yml keys；含主密钥的完整列表也可）。 */
+    val extraApiKeys: List<String> = emptyList(),
+    /** 降级模型：主模型失败后依次尝试（ai.yml fallback-models）。 */
+    val fallbackModels: List<String> = emptyList(),
+    /** 备用 API 接入点：密钥与降级模型都不可用时最后尝试。 */
+    val backupBaseUrl: String? = null,
+    val backupApiKeys: List<String> = emptyList(),
+    val backupModel: String? = null,
+    /** 模型采样参数（ai.yml params 节）：temperature/top_p/penalties；null 表示不发送。 */
+    val requestParams: com.alibaba.fastjson.JSONObject? = null,
+    /** 蜘蛛网记忆库：为 Agent 提供读写工具与自动注入。 */
+    val memoryGraphEnabled: Boolean = false,
+    val memoryGraphBank: String = "default",
+    val memoryGraphInject: Int = 0
 ) {
     /** 是否具备调用 AI 的前提条件（已启用且配置了接口地址与密钥）。 */
     val usable: Boolean
         get() = enabled && baseUrl.isNotBlank() && apiKey.isNotBlank() && model.isNotBlank()
+
+    /** 尝试链：主接入点（主模型+降级模型 × 密钥池）→ 备用 API。 */
+    fun endpointChain(): AiEndpointChain {
+        val keys = listOf(apiKey) + extraApiKeys.map { it.trim() }.filter { it.isNotEmpty() && it != apiKey }
+        val models = listOf(model) + fallbackModels.map { it.trim() }.filter { it.isNotEmpty() && it != model }
+        val primary = AiEndpoint(baseUrl, keys, models)
+        val backupBase = backupBaseUrl?.trim().orEmpty()
+        val backup = if (backupBase.isBlank()) null else AiEndpoint(
+            baseUrl = backupBase,
+            keys = (backupApiKeys.map { it.trim() }.filter(String::isNotEmpty)).ifEmpty { keys },
+            models = listOfNotNull(backupModel?.trim()?.takeIf(String::isNotEmpty)).ifEmpty { models }
+        )
+        return if (backup == null) AiEndpointChain(listOf(primary)) else AiEndpointChain(listOf(primary, backup))
+    }
 
     /**
      * 是否真的向接口附加原生思考参数。

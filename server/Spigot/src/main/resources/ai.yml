@@ -1,0 +1,159 @@
+# ==================== AI 配置（独立文件，已从 config.yml 完整迁入） ====================
+# 本文件承载全部 AI 相关配置：Agent、聊天 AI、语音合成、联网搜索、内容审核、
+# 记忆库、媒体管线与各接口的模型参数。config.yml 不再包含任何 AI 配置。
+# 首次升级时插件会自动把 config.yml 里的旧 AI 配置搬家到这里并从原文件删除。
+
+# ==================== 服务器管理 Agent ====================
+agent:
+  # 是否启用「agent」功能。
+  enabled: false
+  # 接口基础地址，通常填写到 /v1。
+  base-url: ''
+  # Agent 接口密钥（密钥池见下方 keys）。
+  api-key: ''
+  # 模型名称，需与服务提供方一致。
+  model: gpt-4o-mini
+  # 每个用户请求允许的模型/工具往返轮数（1..100）。
+  max-steps: 15
+  # 单次 sleep 工具允许等待的最长秒数（1..86400）。
+  max-wait-seconds: 300
+  # 请求最大生成 token 数；0 表示不发送 max_tokens。
+  max-tokens: 0
+  # 模型请求读超时秒数（30..600）。
+  timeout-seconds: 120
+  # 自定义 Agent 身份描述，留空使用默认。
+  system-prompt: ''
+  # 命令执行模式：manual / auto 等。
+  command-mode: manual
+  # 是否隐藏工具抓取结果。
+  hide-fetch-results: true
+  # 原生推理（深度思考）开关。
+  think: false
+  # 思考内容展示位置：log / group / all。
+  think-visibility: log
+  # 思考参数名（reasoning_effort / thinking_budget 等）。
+  think-param: reasoning_effort
+  # 思考等级（low/medium/high 或数字预算）。
+  think-level: ''
+  # 思考引导（非推理模型用提示词模拟）。
+  think-guide: false
+  think-guide-prompt: "你在处理 Minecraft 服务器管理任务。请严格按下面的方式工作：\n\n1. 先在 `[思考]` 与 `[/思考]` 之间完成分析，再输出最终答复。`[思考]`\\\n    \\ 区块内的内容不会展示给用户。\n2. 缺少关键信息时不要猜测：说明缺什么、能提供哪些选项，让用户来定。\n"
+  context:
+    compress:
+      target: 4000
+      keep: 20
+      # 上下文压缩提示词；留空使用内置默认（内置版会保留坐标/物品 ID/命令原文等关键事实）。
+      prompt: ''
+    truncate:
+      drop: 10
+  # 工具名白名单，空列表允许全部。
+  tools: []
+  # 长期记忆（AI 可通过工具随时写入/调取）。
+  memory:
+    enabled: true
+    max-items: 200
+  # 自定义请求头（防套话/网关鉴权等）。
+  headers: {}
+  # 联网搜索（agent 专属覆盖；留空跟随下方全局 search 节）。
+  search:
+    provider: ''
+    api-key: ''
+    api-url: ''
+  # ── 模型参数（可选）：留空使用服务商默认值 ──
+  params:
+    # 采样温度（0~2），越低越确定。
+    temperature: ''
+    # nucleus 采样（0~1）。
+    top-p: ''
+    # 频率惩罚（-2~2）。
+    frequency-penalty: ''
+    # 存在惩罚（-2~2）。
+    presence-penalty: ''
+    # 任意自定义参数：键值对原样合并进请求体，例如
+    #   custom:
+    #     top_k: 40
+    #     stop_sequences: ['\n用户:']
+    custom: {}
+  # ── 蜘蛛网记忆库 ──
+  memory-graph:
+    enabled: false
+    bank: default
+    inject: 0
+
+# ==================== 群聊 AI ====================
+chat-ai:
+  enabled: false
+  base-url: ''
+  api-key: ''
+  model: gpt-4o-mini
+  # 已废弃：由「@机器人 + 非指令消息」触发；仅兼容旧习惯。
+  trigger: ai
+  think: false
+  think-level: ''
+  think-param: reasoning_effort
+  system-prompt: ''
+  tools: []
+  max-context: 30
+  compress:
+    target: 4000
+    keep: 20
+  # 模型参数（可选，同 agent.params）。
+  params:
+    temperature: ''
+    top-p: ''
+    frequency-penalty: ''
+    presence-penalty: ''
+    custom: {}
+
+# ==================== 语音合成 ====================
+tts:
+  enabled: false
+  base-url: https://api.xiaomimimo.com/v1
+  api-key: ''
+  # 服务器对外可访问的公网 URL。
+  public-base-url: ''
+  format: wav
+  preset-model: mimo-v2.5-tts
+  natural-model: mimo-v2.5-tts-voicedesign
+  clone-model: mimo-v2.5-tts-voiceclone
+  preset-default-voice: mimo_default
+  natural-default-voice: 温柔亲切的中文女声
+  # 本地克隆音色目录，相对 data/ 目录。
+  clone-voices-dir: tts-voices
+  clone-default-voice: ''
+  max-per-turn: 2
+  # 上传方式：url / qq-upload。
+  upload-mode: url
+
+# ==================== 联网搜索（全局；agent.search 可覆盖） ====================
+search:
+  # none / exa / brave / jina / pmeta / zhipu / doubao / deepseek / custom / js
+  provider: none
+  api-key: ''
+  api-url: ''
+  result-count: 5
+  fetch-pages: false
+  # JS 自定义搜索代码（provider=js）。
+  js-code: ''
+
+# ==================== 内容审核 ====================
+audit:
+  # OpenAI 兼容复核接口；未配置时只使用本地规则。
+  base-url: ''
+  api-key: ''
+  model: gpt-4o-mini
+
+# ==================== 媒体管线：OCR / 语音识别 / 图像生成（留空 = 关闭） ====================
+media:
+  ocr:
+    base-url: ''
+    api-key: ''
+    model: 'gpt-4o-mini'
+  asr:
+    base-url: ''
+    api-key: ''
+    model: 'whisper-1'
+  image-gen:
+    base-url: ''
+    api-key: ''
+    model: ''

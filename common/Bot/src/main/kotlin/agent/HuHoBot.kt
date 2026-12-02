@@ -198,7 +198,21 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         }
     }
 
+
+    /** 把 ai.yml params 的字符串配置转成数值请求参数；全空返回 null。 */
+    private fun buildRequestParams(vararg values: String?): com.alibaba.fastjson.JSONObject? {
+        val obj = com.alibaba.fastjson.JSONObject()
+        val keys = listOf("temperature", "top_p", "frequency_penalty", "presence_penalty")
+        for ((index, value) in values.withIndex()) {
+            val v = value?.toDoubleOrNull() ?: continue
+            obj.put(keys[index], v)
+        }
+        return if (obj.isEmpty()) null else obj
+    }
     /** 使用当前平台的命令执行器执行原生命令。 */
+    /** 群连续投递失败后自动移出 bot.groups；平台实现负责落盘与热重载。 */
+    fun removeGroupOpenId(openId: String): Boolean = false
+
     override fun dispatchCommand(command: String): CompletableFuture<HExecution> =
         createCommandExecutor().execute(command.removePrefix("/"))
 
@@ -232,6 +246,17 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
             systemPrompt = getAgentSystemPrompt(),
             allowedTools = getAgentTools(),
             searchProvider = getAgentSearchProvider(),
+            extraApiKeys = getAgentApiKeys(),
+            fallbackModels = getAgentFallbackModels(),
+            backupBaseUrl = getAgentBackupBaseUrl(),
+            backupApiKeys = getAgentBackupKeys(),
+            backupModel = getAgentBackupModel(),
+            requestParams = buildRequestParams(
+                getAgentParam("agent.params.temperature"), getAgentParam("agent.params.top-p"),
+                getAgentParam("agent.params.frequency-penalty"), getAgentParam("agent.params.presence-penalty")),
+            memoryGraphEnabled = getAgentMemoryGraphEnabled(),
+            memoryGraphBank = getAgentMemoryBank(),
+            memoryGraphInject = getAgentMemoryGraphInject(),
             searchApiUrl = getAgentSearchApiUrl(),
             searchApiKey = getAgentSearchApiKey(),
             searchFetchPages = getSearchFetchPages(),

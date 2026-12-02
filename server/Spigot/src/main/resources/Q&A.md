@@ -173,6 +173,12 @@
 
 ### 3.11 agent：服务器管理 AI 助手
 
+> **重要（2.2.0 起）**：全部 AI 配置（agent / chat-ai / tts / search / audit / 记忆库 / 媒体管线）已迁移到独立的 **`ai.yml`**，config.yml 不再包含任何 AI 项。首次升级时插件会把你在 config.yml 里已填的密钥自动搬入 ai.yml 并从原文件删除（带备份）。
+>
+> ai.yml 还支持每个 API 独立的模型参数（`params.temperature`、`top-p`、`frequency-penalty`、`presence-penalty`、`params.custom` 任意键值），以及密钥池（`keys`）、降级模型（`fallback-models`）、备用 API（`backup-api`）与黑白名单。管理页的「AI 配置」标签可直接编辑该文件。
+
+以下条目里的路径请对应到 ai.yml 中相同名称的键：
+
 | 配置项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | agent.enabled | 布尔 | false | 是否启用服务器管理 AI 功能。 |
@@ -283,6 +289,29 @@
 
 ### 3.19 command-sender / custom-commands / command-aliases
 
+#### commands 深度定制（通配符 / 黑白名单）
+
+- `commands.'*'.enable: false`：通配默认开关——未单独配置的命令全部受它控制。
+- `commands.<命令>.blacklist: [群OpenID]`：黑名单（优先于白名单）。
+- `commands.<命令>.whitelist: [群OpenID]`：白名单（非空时仅名单内群可用）。
+- `commands.<命令>.enable: true/false`：单命令开关（原有）。
+- 命令映射（command-aliases.map）、整体替换（command-aliases.rename）与映射模糊前缀（≥2 字符唯一命中）在 2.2.0 已支持；指令面板与帮助按映射后的名字显示。
+
+#### 颜色与变量（2.2.0）
+
+- 新版颜色：1.20.5+ 物品组件格式的 JSON 文本（`{"text":"…","color":"#RRGGBB"}`、extra 嵌套）与 `#RRGGBB` 十六进制色、旧版 § 码/§x 段都会在图片中按真实颜色渲染，支持加粗/斜体。
+- 变量：图片文本支持内置变量 `{player}` `{server}` `{online}` `{time}`；安装 PlaceholderAPI 后，在线玩家的文本还会解析 `%...%` 占位符（其它插件注册的变量同样可用）。
+
+#### 材质包（客户端资源包）
+
+把客户端材质包（zip/jar 或已解压目录，标准结构 `assets/minecraft/textures/item/...`）丢进插件的 `data/inventory-textures/` 目录即可自动发现并加载；`inventory.render.texture-pack` 填包文件名可只加载指定的包（留空合并全部）。优先级：材质包 > 单文件纹理 > 内置渲染。
+
+#### 背包图片自定义纹理
+
+把任意物品的贴图 PNG 丢进插件的 `data/inventory-textures/` 目录（文件名为材质名，如 `DIAMOND_SWORD.png`，大小写不敏感），背包/末影箱/物品查询图片即用该纹理渲染；改图即时生效（按文件时间缓存）。物品名称与 lore 的 § 颜色码、加粗/斜体与 §x 十六进制色都会转成图片中的真实颜色。
+
+
+
 | 配置项 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | command-sender | 字符串 | Hybrid | 服务器命令执行方式：Hybrid 混合执行器，或 BukkitConsoleSender 模拟控制台。 |
@@ -298,27 +327,6 @@
 | update-check.url | 字符串 |  | 来源地址；仅配置可信的 HTTP(S) 服务。 |
 | placeholder-api.enabled | 布尔 | true | 是否启用 PlaceholderAPI 占位符支持。 |
 
-
-### 3.14 search：联网搜索
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| search.provider | 字符串 | none | 搜索服务商，none 表示禁用。 |
-| search.api-url | 字符串 |  | 接口 URL。 |
-| search.api-key | 字符串 |  | 搜索服务密钥；留空时搜索功能不可用。不要泄露。 |
-| search.result-count | 整数 | 5 | 最多返回的搜索结果条数（1~10）。 |
-
-推荐服务：可接入支持 OpenAI 兼容搜索 API 的提供商，或自建搜索代理。填写前先确认服务商支持函数调用（function calling）返回搜索结果。
-
-### 3.15 audit：敏感词 AI 复核
-
-| 配置项 | 类型 | 默认值 | 说明 |
-|---|---|---|---|
-| audit.base-url | 字符串 |  | 接口基础地址，通常填写到 /v1。 |
-| audit.api-key | 字符串 |  | 复核接口密钥（可选）。不要泄露。 |
-| audit.model | 字符串 | gpt-4o-mini | 模型名称，需与服务提供方一致。 |
-
-未配置时只使用本地规则（data/sensitive-words/*.txt 与内置基础词）。
 
 ### 3.16 network：插件网络代理
 

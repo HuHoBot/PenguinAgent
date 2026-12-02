@@ -161,6 +161,12 @@ tasks {
 tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
     maxHeapSize="600m"
+    // src/stub/java 里的 org.slf4j 编译桩会进入 main classes 并在测试运行时抢在真实
+    // slf4j 之前被加载（缺 isTraceEnabled 等方法，sqlite-jdbc 等真实依赖会崩）。
+    // 把真实 slf4j-api 提到测试类路径最前；产物不受影响（shadowJar 已排除 org/slf4j/**）。
+    classpath = files(
+        configurations.testRuntimeClasspath.get().filter { it.name.startsWith("slf4j-api-") }
+    ) + classpath
 }
 
 tasks.processResources {

@@ -25,7 +25,7 @@ data class RemoteService(
     }
 }
 object RemotePolicy {
-    val OPERATIONS=setOf("status.read","players.read","inventory.read","logs.read","chat.read","config.read","config.write","commands.execute","qq.read","qq.write","feedback.read","feedback.write","storage.read","storage.write","backups.read","backups.restore","status.sync","players.sync","chat.sync","performance.sync","public-chat.write")
+    val OPERATIONS=setOf("status.read","players.read","inventory.read","logs.read","chat.read","config.read","config.write","commands.execute","qq.read","qq.write","feedback.read","feedback.write","feedback.sync","storage.read","storage.write","storage.sync","backups.read","backups.restore","status.sync","players.sync","chat.sync","performance.sync","public-chat.write","ai.config.read","ai.config.write","memory.graph.read")
     fun load(file: File?): List<RemoteService> = runCatching {
         if(file==null || !file.isFile || file.length()>2L*1024*1024)return emptyList()
         // Parse only this independent, deliberately simple configuration section. Full plugin

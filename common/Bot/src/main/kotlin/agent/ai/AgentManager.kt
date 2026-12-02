@@ -60,9 +60,13 @@ object AgentManager {
         val groupOpenId = event.metadata?.getString("group_openid")
             ?: event.groupOpenId
             ?: event.groupId
+        val requestUserId = event.sender?.openid ?: event.sender?.id ?: ""
+        // 黑白名单（ai.yml）：黑名单优先；白名单非空时仅名单内身份可用
+        if (!AiAccess.allow(plugin.getAgentWhitelist(), plugin.getAgentBlacklist(), requestUserId, groupOpenId)) {
+            return
+        }
         // 新一轮用户任务：重置该群的 TTS 每轮次数
         TtsManager.beginTurn(groupOpenId)
-        val requestUserId = event.sender?.openid ?: event.sender?.id ?: ""
 
         // 提取 @提及的 member_openid → 用户名映射：喂给 AI 用 openid，显示用用户名
         val mentionMap = buildMentionMap(event)
@@ -71,6 +75,15 @@ object AgentManager {
         } else {
             task
         }.trim()
+
+        // 蜘蛛网记忆库自动注入：把与任务最相关的记忆随任务一并发给模型（条数走 ai.yml 配置）
+        val enrichedTask = if (config.memoryGraphEnabled && config.memoryGraphInject > 0) {
+            val related = runCatching {
+                MemoryTools.graph(plugin, config.memoryGraphBank).relevant(task, config.memoryGraphInject.coerceIn(1, 20))
+            }.getOrDefault(emptyList())
+            if (related.isEmpty()) fullTask
+            else "[相关记忆]\n" + related.joinToString("\n") { "- (${it.id}) ${it.title}：${it.body.take(200)}" } + "\n\n任务：$fullTask"
+        } else fullTask
 
         // 查找同一用户在本群现有的会话，复用上下文（包括已完成的会话，直到用户手动 /newsession 清除）。
         // 必须按群隔离：bot 绑多个群时，跨群复用会把任务卡片发到另一个群，
@@ -98,9 +111,9 @@ object AgentManager {
             // 复用前必须复位，否则新任务会在 runLoop 入口被立刻判定为"已停止"而直接结束。
             session.stopped = false
             session.memberNames.putAll(mentionMapValues(event))
-            session.messages.add(userMessage("请帮我：" + AiContentGuard.maskInbound(plugin, fullTask)))
+            session.messages.add(userMessage("请帮我：" + AiContentGuard.maskInbound(plugin, enrichedTask)))
         } else {
-            session = AgentSession(UUID.randomUUID().toString(), groupOpenId, requestUserId, fullTask)
+            session = AgentSession(UUID.randomUUID().toString(), groupOpenId, requestUserId, enrichedTask)
             session.memberNames.putAll(mentionMapValues(event))
             sessions[session.sessionId] = session
             isNewSession = true
@@ -128,7 +141,7 @@ object AgentManager {
                     "   - 禁止询问用户 group_openid 或 member_openid。" +
                     (if (guide.isNotEmpty()) "\n\n以下是 Minecraft 命令语法速查（完整内容通过 load_skill 获取）：\n$guide" else "")
             ))
-            session.messages.add(userMessage("请帮我：" + AiContentGuard.maskInbound(plugin, fullTask)))
+            session.messages.add(userMessage("请帮我：" + AiContentGuard.maskInbound(plugin, enrichedTask)))
         }
 
         sendGroupMessage(event, "已收到任务，AI 助手开始处理…")
@@ -196,12 +209,18 @@ object AgentManager {
         // 深度思考与思考引导互斥，开启思考引导后深度思考相关设置一律不生效
         val client = if (config.effectiveThink) {
             AgentApiClient(config.baseUrl, config.apiKey, config.model, config.thinkLevel, config.thinkParam,
-                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds, extraHeaders = config.extraHeaders)
+                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds, extraHeaders = config.extraHeaders,
+                chain = config.endpointChain())
         } else {
             AgentApiClient(config.baseUrl, config.apiKey, config.model,
-                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds, extraHeaders = config.extraHeaders)
+                maxTokens = config.maxTokens, timeoutSeconds = config.timeoutSeconds, extraHeaders = config.extraHeaders,
+                chain = config.endpointChain())
         }
-        val tools = filterAllowedTools(AgentTools.buildTools(), config.allowedTools)
+        val mediaConfig = MediaPipeline.fromProvider(plugin)
+        val tools = filterAllowedTools(AgentTools.buildTools().apply {
+            if (config.memoryGraphEnabled) addAll(MemoryTools.definitions())
+            if (mediaConfig.imageReady || mediaConfig.ocrReady) addAll(MediaTools.definitions())
+        }, config.allowedTools)
 
         while (true) {
             if (session.stopped) {
@@ -605,6 +624,8 @@ object AgentManager {
             AgentTools.TOOL_DELETE_AUTO_APPROVE_POLICY -> AgentTools.deleteAutoApprovePolicy(starter, query)
             AgentTools.TOOL_EXECUTE_AUTO_APPROVE_POLICY -> AgentTools.executeAutoApprovePolicy(starter, query)
             AgentTools.TOOL_UPDATE_WHITELIST_USERS -> AgentTools.updateWhitelistUsers(starter, query)
+            in MemoryTools.NAMES -> MemoryTools.execute(plugin, plugin.getAgentMemoryBank(), functionName, query)
+            in MediaTools.NAMES -> MediaTools.execute(plugin, functionName, query)
             else -> AgentTools.ToolResult("未知工具: $functionName")
         }
         session.messages.add(toolMessage(toolCallId, result0.aiText))

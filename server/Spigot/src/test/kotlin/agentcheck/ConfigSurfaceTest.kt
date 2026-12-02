@@ -42,7 +42,7 @@ class ConfigSurfaceTest {
     @Test fun everyConfigLeafIsExposedInWebUi() {
         // 这三个是 Map<String,*>，WebUI 现有控件无法安全编辑（读取方要求 ConfigurationSection），
         // config-version 是内部结构版本；commands.* 由 command-map 控件整体覆盖。
-        val manual = setOf("agent.headers", "command-aliases.map", "command-aliases.rename", "config-version")
+        val manual = setOf("command-aliases.map", "command-aliases.rename", "config-version")
 
         val raw = javaClass.getResourceAsStream("/config.yml")!!.bufferedReader().use { it.readText() }
         val stack = mutableListOf<Pair<Int, String>>()
@@ -82,11 +82,19 @@ class ConfigSurfaceTest {
         for (path in listOf(
             "compatibility.server-mode", "chat-log.enabled", "chat-log.page-size", "chat-log.max-length",
             "chat-log.keep", "chat-log.cooldown-seconds", "online-list.skin.offline-default-skins",
-            "message.passive-reply.enhanced-groups", "agent.max-steps", "agent.max-wait-seconds",
-            "agent.max-tokens", "agent.timeout-seconds", "agent.system-prompt", "agent.tools"
+            "message.passive-reply.enhanced-groups"
         )) assertTrue(config.contains(path, true), "missing default: $path")
-        assertEquals(15, config.getInt("agent.max-steps"))
-        assertEquals(300, config.getInt("agent.max-wait-seconds"))
+        // AI 配置已整体迁入 ai.yml：config.yml 不再包含这些段，ai.yml 资源必须带默认值
+        val aiYml = org.bukkit.configuration.file.YamlConfiguration()
+            .apply { loadFromString(javaClass.getResourceAsStream("/ai.yml")!!.bufferedReader().use { it.readText() }) }
+        for (path in listOf("agent.max-steps", "agent.max-wait-seconds", "agent.max-tokens",
+            "agent.timeout-seconds", "agent.system-prompt", "agent.tools",
+            "chat-ai.model", "tts.format", "search.provider", "audit.model"))
+            assertTrue(aiYml.contains(path, true), "missing default in ai.yml: $path")
+        assertEquals(15, aiYml.getInt("agent.max-steps"))
+        assertEquals(300, aiYml.getInt("agent.max-wait-seconds"))
+        for (path in listOf("agent.max-steps", "agent.base-url", "chat-ai.model", "tts.base-url", "search.provider", "audit.model"))
+            assertFalse(config.contains(path, true), "config.yml 不应再包含 AI 配置: $path")
         assertTrue(config.getBoolean("online-list.skin.offline-default-skins"))
         assertEquals("auto", config.getString("compatibility.server-mode"))
         for (resource in listOf("/Q&A.md", "/Q&A.txt", "/guide/README.txt", "/guide/permission-groups.example.yml",
