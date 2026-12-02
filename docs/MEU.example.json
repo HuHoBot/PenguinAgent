@@ -1,6 +1,7 @@
 {
   "minimumVersion": "2.2.0",
   "version": "2.2.0",
-  "sha256": "<64 位小写十六进制；必填，官方发布 JAR 的真实哈希>",
-  "notes": "安全说明：本清单不接受任何下载地址字段。插件只用 version/minimumVersion 推导官方仓库对应版本的 Release 资产地址（https://github.com/HuHoBot/PenguinAgent/releases/download/v<版本>/HuHoBot-Penguin-<版本>.jar），填写 downloadUrl/url 等字段会被直接忽略。sha256 必须与官方发布 JAR 一致，下载后还会复核 plugin.yml 版本。本示例不是活动策略，MEU.json 不存在时插件忽略。"
+  "downloadUrl": "https://github.com/HuHoBot/PenguinAgent/releases/download/v<版本>/HuHoBot-Penguin-<版本>.jar",
+  "sha256": "<64 位小写十六进制；官方发布 JAR 的真实哈希>",
+  "notes": "格式说明（2.2.0 起）：新版插件只用 version/minimumVersion 推导官方下载地址，并忽略本清单中的 downloadUrl/url 等链接字段——保留 downloadUrl 仅为兼容 2.1.0 及更早旧版（它们只能读清单链接）。兼容期规则：downloadUrl 必须指向本仓库 Release 资产（旧版插件校验仓库路径），sha256 必须与官方 JAR 一致，下载后旧版还会复核 plugin.yml 版本；三者任一不符都会安全拒绝。minimumVersion 决定哪些旧版本被强制升级。本示例不是活动策略，MEU.json 不存在时插件忽略。"
 }
