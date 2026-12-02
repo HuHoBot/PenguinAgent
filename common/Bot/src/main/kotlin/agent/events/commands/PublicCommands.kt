@@ -20,7 +20,7 @@ class PublicCommands : CommandSupport() {
          */
         private val POPULAR_ORDER = listOf(
             // 最常用：查在线、绑定、服务器状态，以及管理员的执行入口
-            "查在线", "绑定", "motd", "执行命令", "agent", "我的背包", "聊天记录", "帮助",
+            "查在线", "绑定", "我的绑定", "motd", "执行命令", "agent", "我的背包", "聊天记录", "帮助",
             "玩家聊天", "我的末影箱", "版本", "执行", "查信息", "发信息",
             "MC显示名称", "QQ显示名称", "在线服务器", "解除绑定", "锁定", "解除锁定",
             "addons",
@@ -161,6 +161,19 @@ class PublicCommands : CommandSupport() {
         reply(plugin, event, "当前已连接服务器：${plugin.getBotName()}")
     }
 
+
+    @Commands(command = "我的绑定", describe = "查看我的绑定角色卡片")
+    fun myBindingCard(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
+        if (!plugin.isBindingCardEnabled()) {
+            reply(plugin, event, "绑定卡片功能未开启：请在 config.yml 将 binding.card.enabled 设为 true")
+            return
+        }
+        val userId = event.sender?.openid ?: event.sender?.id ?: ""
+        if (userId.isBlank()) { reply(plugin, event, "无法识别发送者。"); return }
+        val png = plugin.getBindingCardImage(userId)
+        if (png == null) { reply(plugin, event, "你还没有绑定角色，先发「绑定 <游戏ID>」完成绑定。"); return }
+        replyWithImgBytes(plugin, event, "我的绑定", png)
+    }
     @Commands(command = "帮助", describe = "查看所有命令帮助（点按钮自动填入命令）")
     fun help(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
         val requestedPage = params.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1

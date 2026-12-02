@@ -8,3 +8,10 @@
 @keyframes mg-em-swim{0%{transform:translate(0,0) rotate(-4deg)}50%{transform:translate(-38px,10px) rotate(5deg)}100%{transform:translate(0,0) rotate(-4deg)}}
 .mg-env-card{position:relative;z-index:2;background:rgba(255,255,255,.92)}
 @media (prefers-reduced-motion:reduce){.mg-env-bg,.mg-em{animation:none}}
+
+/* 整页背景：匹配特殊主题名时启用 */
+.mg-env-page{background:#0a1f38 !important}
+.mg-env-page .mg-content,.mg-env-page .mg-header{position:relative;z-index:2}
+.mg-env-page::before{content:'';position:fixed;inset:0;z-index:0;background:url('/management/env-bg.png') center/cover no-repeat;opacity:.30;animation:mg-env-drift 30s ease-in-out infinite alternate;pointer-events:none}
+.mg-env-page.mg-noimg::before{background:linear-gradient(180deg,#0b2a4a 0%,#123f6d 45%,#0a1f38 100%);opacity:1}
+@media (prefers-reduced-motion:reduce){.mg-env-page::before{animation:none}}

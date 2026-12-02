@@ -113,6 +113,7 @@ object WebUiServer {
                 path == "/manage" && method == "GET" -> serveResource(exchange, "/management/index.html", "text/html; charset=utf-8")
                 path == "/management/app.js" && method == "GET" -> serveResource(exchange, "/management/app.js", "application/javascript; charset=utf-8")
                 path == "/management/style.css" && method == "GET" -> serveResource(exchange, "/management/style.css", "text/css; charset=utf-8")
+                path == "/management/env-bg.png" && method == "GET" -> serveResource(exchange, "/assets/internal/env-bg.png", "image/png")
                 path == "/api/management/state" && method == "GET" -> handleManagementState(exchange)
                 path == "/api/management/rpc" && method == "POST" -> handleManagementRpc(exchange)
                 path == "/api/login" && method == "POST" -> handleLogin(exchange)

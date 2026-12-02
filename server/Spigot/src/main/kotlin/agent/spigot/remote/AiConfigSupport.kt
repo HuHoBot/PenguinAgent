@@ -1,10 +1,10 @@
 package agent.spigot.remote
 
+import agent.remote.RemoteDenied
 import agent.spigot.HuHoBotSpigot
 import com.alibaba.fastjson.JSONObject
 import org.bukkit.configuration.file.YamlConfiguration
 import java.io.File
-import agent.remote.RemoteDenied
 import java.security.MessageDigest
 
 /** ai.yml 的远程读取/写入（独立于 config.yml 的 ai 配置文件）。写入带 revision 防并发覆盖。 */
@@ -12,13 +12,18 @@ object AiConfigSupport {
     private fun file(plugin:HuHoBotSpigot)=File(plugin.dataFolder,"ai.yml")
     private fun sha(text:String)=MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
 
+    private val sensitivePath=Regex("api-key|api_key|secret|password|token|(^|\\.)keys($|\\.)", RegexOption.IGNORE_CASE)
+    private const val MASK="••••••••"
+
+    /** 读取时密钥类路径只回传占位符：控制台看不到真实密钥；写入时占位符=未修改。 */
     private fun flatten(loaded:YamlConfiguration,root:JSONObject){
         for(key in loaded.getKeys(true)){
             val value=loaded.get(key)?:continue
             if(value is org.bukkit.configuration.ConfigurationSection)continue
-            root[key]=when(value){
-                is Number, is Boolean -> value
-                is List<*> -> com.alibaba.fastjson.JSONArray(value)
+            root[key]=when{
+                sensitivePath.containsMatchIn(key) && value.toString().isNotBlank() -> MASK
+                value is Number || value is Boolean -> value
+                value is List<*> -> com.alibaba.fastjson.JSONArray(value)
                 else -> value.toString()
             }
         }
@@ -41,6 +46,7 @@ object AiConfigSupport {
         for(key in changes.keys){
             if(key.length>200||key.contains(".."))throw RemoteDenied(400,"配置路径无效：$key")
             val value=changes.get(key)
+            if(value==MASK)continue // 占位符=未修改，绝不能把掩码写进真实密钥
             when(value){
                 is com.alibaba.fastjson.JSONArray -> loaded.set(key,value.map{it})
                 is Number, is Boolean -> loaded.set(key,value)
