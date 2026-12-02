@@ -1,6 +1,7 @@
 {
   "minimumVersion": "2.2.0",
   "version": "2.2.0",
+  "downloadUrl": "https://github.com/HuHoBot/PenguinAgent/releases/download/v2.2.0/HuHoBot-Penguin-2.2.0.jar",
   "sha256": "4f64a2708d37633fb5ae66cd2627318407c51776d019249ea277e556392166f6",
-  "notes": "2.2.0：AI 配置独立化（ai.yml）、蜘蛛网记忆库、媒体管线（OCR/ASR/图像生成）、在线日历绑定卡、账户安全（2FA/恢复码/PIN/WebAuthn）与 OTA 安全加固。下载地址由插件按版本号自动推导自官方 Release，本清单不接受任何链接字段。"
+  "notes": "2.2.0：AI 配置独立化（ai.yml）、蜘蛛网记忆库、媒体管线（OCR/ASR/图像生成）、在线日历绑定卡、账户安全（2FA/恢复码/PIN/WebAuthn）与 OTA 安全加固。\n\n格式说明：2.2.0 起的插件只使用 version 推导官方下载地址，本清单的 downloadUrl 仅作为 2.1.0 及更早旧版本的兼容回退；地址必须指向本仓库 Release 资产（旧版插件会校验仓库路径、SHA-256 与 plugin.yml 版本）。"
 }
