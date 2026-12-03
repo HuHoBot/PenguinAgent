@@ -67,5 +67,29 @@ fun handleMemoryGraph(plugin:HuHoBotSpigot,args:JSONObject):JSONObject{
     val graph=agent.ai.MemoryGraph(java.io.File(java.io.File(plugin.dataFolder,"agent-memory-graph"),"$bank.json"))
     val nodes=com.alibaba.fastjson.JSONArray()
     for(n in graph.all())nodes.add(com.alibaba.fastjson.JSONObject().apply{put("id",n.id);put("title",n.title);put("body",n.body.take(600));put("tags",com.alibaba.fastjson.JSONArray(n.tags))})
-    return JSONObject().apply{put("bank",bank);put("nodes",nodes);put("links",com.alibaba.fastjson.JSONArray())}
+    return JSONObject().apply{put("bank",bank);put("nodes",nodes);put("links",com.alibaba.fastjson.JSONArray().apply{for(l in graph.allLinks())add(com.alibaba.fastjson.JSONObject().apply{put("from",l.from);put("to",l.to);put("label",l.label)})})}
+}
+
+/** 记忆库编辑：create / update / delete / link。 */
+fun handleMemoryGraphWrite(plugin:HuHoBotSpigot,args:JSONObject):JSONObject{
+    val bank=args.getString("bank")?.trim().orEmpty().ifEmpty{"default"}
+    require(Regex("[A-Za-z0-9_\\-\\u4e00-\\u9fa5]{1,32}").matches(bank)){"记忆库名称无效"}
+    val graph=agent.ai.MemoryGraph(java.io.File(java.io.File(plugin.dataFolder,"agent-memory-graph"),"$bank.json"))
+    val action=args.getString("action")?:""
+    return when(action){
+        "create"->{
+            val node=graph.create(args.getString("title")?:"",args.getString("body")?:"",
+                args.getJSONArray("tags")?.map{it.toString()}?:emptyList(),
+                args.getJSONArray("links")?.mapNotNull{r->(r as? com.alibaba.fastjson.JSONArray)?.takeIf{it.size==2}?.let{it[0].toString() to it[1].toString()}}?:emptyList())
+            JSONObject().apply{put("ok",true);put("id",node.id);put("title",node.title)}
+        }
+        "update"->{
+            val node=graph.update(args.getString("id")?:"",body=args.getString("body"),title=args.getString("title"),
+                tags=args.getJSONArray("tags")?.map{it.toString()})?:throw RemoteDenied(404,"记忆不存在")
+            JSONObject().apply{put("ok",true);put("id",node.id)}
+        }
+        "delete"->JSONObject().apply{put("ok",graph.remove(args.getString("id")?:""))}
+        "link"->JSONObject().apply{put("ok",graph.connect(args.getString("from")?:"",args.getString("to")?:"",args.getString("label")?:"关联"))}
+        else->throw RemoteDenied(400,"不支持的记忆操作：$action")
+    }
 }

@@ -42,7 +42,7 @@ class ConfigSurfaceTest {
     @Test fun everyConfigLeafIsExposedInWebUi() {
         // 这三个是 Map<String,*>，WebUI 现有控件无法安全编辑（读取方要求 ConfigurationSection），
         // config-version 是内部结构版本；commands.* 由 command-map 控件整体覆盖。
-        val manual = setOf("command-aliases.map", "command-aliases.rename", "config-version")
+        val manual = setOf("command-aliases.map", "command-aliases.rename", "config-version", "bridge.port", "bridge.token")
 
         val raw = javaClass.getResourceAsStream("/config.yml")!!.bufferedReader().use { it.readText() }
         val stack = mutableListOf<Pair<Int, String>>()

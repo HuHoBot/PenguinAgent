@@ -291,6 +291,8 @@ object WebUiServer {
         payload["appId"] = plugin.getBotAppId()
         payload["qqConnected"] = QClient.getStarter() != null
         payload["online"] = plugin.getOnlineList()
+        payload["bridge"] = JSON.toJSON(agent.bridge.BridgeServer.snapshot())
+        payload["bridgeCmdResults"] = JSON.toJSON(agent.web.BridgeEvents.snapshot())
         val groupOpenIds = plugin.getGroupOpenIdList()
         scheduleGroupNameRefresh(plugin)
         payload["groups"] = JSON.toJSON(

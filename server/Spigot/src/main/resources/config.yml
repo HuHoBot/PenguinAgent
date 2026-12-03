@@ -443,3 +443,10 @@ remote-management:
       temporary-login:
         username: ''
         password: ''
+
+# 跨服务端桥：让 Nukkit / Allay / Forge / Fabric / PMMP 等其它服务端
+# 通过轻量桥客户端接入 QQ 互通（聊天、进出服事件）。
+# 端口填 0 表示关闭；token 为连接令牌（必须填写且不少于 16 字符才生效）。
+bridge:
+  port: 0
+  token: ''

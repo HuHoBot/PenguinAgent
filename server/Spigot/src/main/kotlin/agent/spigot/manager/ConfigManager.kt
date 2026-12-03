@@ -138,6 +138,11 @@ class ConfigManager(
     fun aiAgentMemoryBank(): String = aiString("agent.memory-graph.bank").ifEmpty { "default" }
     fun aiAgentMemoryGraphInject(): Int = aiConfig.getInt("agent.memory-graph.inject", 0)
 
+    // ── 跨服务端桥（bridge）──
+    fun bridgePort(): Int = plugin.config.getInt("bridge.port", 0)
+    fun bridgeToken(): String = plugin.config.getString("bridge.token", "")?.trim().orEmpty()
+    fun bridgeAllowCommands(): Boolean = plugin.config.getBoolean("bridge.allow-commands", false)
+
     /** ai.yml params 原始字符串；null = 未配置。 */
     fun aiParam(path: String): String? = aiGetString(path).takeIf { it.isNotBlank() && it != "null" }
 

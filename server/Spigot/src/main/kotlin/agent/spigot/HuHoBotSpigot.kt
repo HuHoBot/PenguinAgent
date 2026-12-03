@@ -153,6 +153,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         restartChatLogRenderer()
         offlineInventorySnapshots = OfflineInventorySnapshots(this).also { it.start() }
         activityStore = agent.spigot.inventory.ActivityStore(File(dataFolder, "data/activity.db")).also { it.start() }
+        startBridgeServer()
         // 外部变量（PlaceholderAPI）：背包图片文本支持 %...% 变量（复用既有反射接入，在线玩家才解析）
         agent.spigot.inventory.InventoryRenderer.externalVariableResolver = { playerName, text ->
             agent.spigot.integration.PlaceholderApiSupport.apply(playerName, text)
@@ -244,6 +245,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         if (agent.chatlog.ChatLogBridge.handler === chatLogManager) agent.chatlog.ChatLogBridge.handler = null
         chatLogManager = null
         if (::offlineInventorySnapshots.isInitialized) offlineInventorySnapshots.close()
+        runCatching { stopBridgeServer() }
         runCatching { activityStore?.stop() }
         activityStore = null
         agent.spigot.inventory.SkinFetcher.close()
@@ -948,6 +950,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         if (operation == "memory.graph") {
             return agent.spigot.remote.handleMemoryGraph(this, arguments)
         }
+        if (operation == "memory.graph.write") {
+            return agent.spigot.remote.handleMemoryGraphWrite(this, arguments)
+        }
         return agent.spigot.remote.RemoteSpigotSupport.read(this,operation,arguments,::findInventorySnapshot,::formatItem,::describeItem)
     }
 
@@ -1170,6 +1175,10 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getFilterRegexList(): List<String> = configManager.filterRegexList()
     override fun getAdminMode(): AdminMode = configManager.adminMode()
     override fun getAdminList(): List<String> = configManager.adminOpenIds()
+    override fun getBridgePort(): Int = configManager.bridgePort()
+    override fun getBridgeToken(): String = configManager.bridgeToken()
+    override fun getBridgeAllowCommands(): Boolean = configManager.bridgeAllowCommands()
+
     override fun removeGroupOpenId(openId: String): Boolean =
         if (::configManager.isInitialized) configManager.removeGroupOpenId(openId) else false
 

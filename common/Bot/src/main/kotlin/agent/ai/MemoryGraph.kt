@@ -13,13 +13,13 @@ import kotlin.concurrent.withLock
  * - AI 可通过工具读取/写入/新建/连接记忆；自动注入只取与当前消息最相关的 N 条；
  * - 相关性：无向量模型时用词面重合（二元组）兜底，配置了向量模型则用余弦相似度。
  */
-class MemoryGraph(private val directory: File) {
+class MemoryGraph(private val graphFile: File) {
     data class Node(val id:String,val title:String,val body:String,val tags:List<String>,val createdAt:Long,val updatedAt:Long)
     data class Link(val from:String,val to:String,val label:String)
     data class Graph(val nodes:MutableMap<String,Node> = LinkedHashMap(),val links:MutableList<Link> = mutableListOf(),var nextId:Long=1)
 
     private val lock=ReentrantLock()
-    private val file:File get()=File(directory,"memory.json")
+    private val file:File get()=graphFile
     private var cached:Graph?=null
 
     private fun load():Graph{
@@ -91,6 +91,8 @@ class MemoryGraph(private val directory: File) {
     }
 
     fun all():List<Node> =lock.withLock{load().nodes.values.sortedByDescending{it.updatedAt}}
+
+    fun allLinks():List<Link> =lock.withLock{load().links.toList()}
 
     /** 自动注入：按与消息的词面重合度排序取 top N；无命中时取最近更新的 N 条。 */
     fun relevant(message:String,max:Int):List<Node> =lock.withLock{

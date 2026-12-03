@@ -373,6 +373,11 @@ interface ConfigProvider {
     fun getImageGenApiKey(): String? = null
     fun getImageGenModel(): String? = null
 
+    // ── 跨服务端桥（bridge）：任意服务端通过轻量客户端接入 QQ 互通 ──
+    fun getBridgePort(): Int = 0
+    fun getBridgeToken(): String = ""
+    fun getBridgeAllowCommands(): Boolean = false
+
     /** 蜘蛛网记忆库：为 Agent 提供记忆工具与自动注入；inject=0 表示不自动注入。 */
     /** ai.yml params：原始字符串（数值转换由调用方处理）；null = 未配置。 */
     fun getAgentParam(path: String): String? = null

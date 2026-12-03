@@ -209,6 +209,22 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         }
         return if (obj.isEmpty()) null else obj
     }
+    /** 启动跨服务端桥（bridge.port>0 且 token 非空时）。 */
+    fun startBridgeServer() {
+        val p = getBridgePort()
+        if (p > 0) {
+            val allow = getBridgeAllowCommands()
+            val runner: ((String) -> String)? = if (allow) { cmd ->
+                runCatching {
+                    dispatchCommand(cmd).toCompletableFuture().get().getRawString()
+                }.getOrElse { "执行异常: " + (it.message ?: it.javaClass.simpleName) }
+            } else null
+            agent.bridge.BridgeServer.start(p, getBridgeToken(), runner, allow)
+        }
+    }
+
+    fun stopBridgeServer() = agent.bridge.BridgeServer.stop()
+
     /** 使用当前平台的命令执行器执行原生命令。 */
     /** 群连续投递失败后自动移出 bot.groups；平台实现负责落盘与热重载。 */
     fun removeGroupOpenId(openId: String): Boolean = false

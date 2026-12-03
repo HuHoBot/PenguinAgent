@@ -10,7 +10,7 @@ class MemoryGraphTest {
     @Test
     fun createConnectAndReloadPersistAcrossInstances() {
         val dir=newStore()
-        val a=MemoryGraph(dir)
+        val a=MemoryGraph(File(dir,"memory.json"))
         val root=a.create("服务器风格","本群偏好简洁中文回复。",listOf("风格"))
         val child=a.create("禁用词","不要使用军事化比喻。",listOf("风格"),links=listOf(root.id to "延伸"))
         val neighbors=a.neighbors(root.id).second
@@ -18,14 +18,14 @@ class MemoryGraphTest {
         assertEquals("延伸",neighbors[0].second)
         assertEquals(child.id,neighbors[0].third.id)
         // 新实例读取同一文件，节点与连接都在
-        val b=MemoryGraph(dir)
+        val b=MemoryGraph(File(dir,"memory.json"))
         assertEquals(2,b.all().size)
         assertEquals(1,b.neighbors(child.id).second.size)
     }
 
     @Test
     fun updateRemoveAndLinkValidation() {
-        val g=MemoryGraph(newStore())
+        val g=MemoryGraph(File(newStore(),"memory.json"))
         val n1=g.create("甲","内容一")
         val n2=g.create("乙","内容二")
         assertNull(g.update("不存在",body="x"))
@@ -40,7 +40,7 @@ class MemoryGraphTest {
 
     @Test
     fun relevantRanksByTokenOverlapAndTagsWeight() {
-        val g=MemoryGraph(newStore())
+        val g=MemoryGraph(File(newStore(),"memory.json"))
         g.create("蛋糕配方","做蛋糕需要鸡蛋和面粉。",listOf("烘焙"))
         g.create("服务器规则","不要在群里发广告。",listOf("规则"))
         g.create("无关记忆","今天天气不错。")
@@ -58,7 +58,7 @@ class MemoryGraphTest {
     fun corruptFileIsTreatedAsEmptyAndNotOverwrittenUntilWrite() {
         val dir=newStore()
         File(dir,"memory.json").writeText("{ 这不是 JSON ")
-        val g=MemoryGraph(dir)
+        val g=MemoryGraph(File(dir,"memory.json"))
         assertEquals(0,g.all().size,"损坏文件按空库处理")
         val n=g.create("重建","损坏后第一条新记忆")
         assertEquals(1,g.all().size)

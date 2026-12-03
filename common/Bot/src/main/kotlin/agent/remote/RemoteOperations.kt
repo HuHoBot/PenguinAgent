@@ -80,6 +80,7 @@ object RemoteOperations {
             "ai.config.read" -> plugin.remoteManagementOperation("ai.read",args) ?: throw RemoteDenied(501,"当前服务端不支持 AI 配置读写")
             "ai.config.write" -> plugin.remoteManagementOperation("ai.write",args) ?: throw RemoteDenied(501,"当前服务端不支持 AI 配置读写")
             "memory.graph.read" -> plugin.remoteManagementOperation("memory.graph",args) ?: throw RemoteDenied(501,"当前服务端不支持记忆库查看")
+            "memory.graph.write" -> plugin.remoteManagementOperation("memory.graph.write",args) ?: throw RemoteDenied(501,"当前服务端不支持记忆库编辑")
             "storage.write" -> {
                 val store=RemoteDataStore(directory(plugin,service));val action=args.getString("action")?:throw RemoteDenied(400,"缺少存储迁移动作")
                 when(action){
@@ -94,6 +95,24 @@ object RemoteOperations {
                     "cancel" -> store.cancel(args.getString("sha256")?:"")
                     else -> throw RemoteDenied(400,"不支持的存储迁移动作")
                 }
+            }
+            "bridge.read" -> JSONObject().apply {
+                put("bridge", JSON.toJSON(agent.bridge.BridgeServer.snapshot()))
+                put("cmdResults", JSON.toJSON(agent.web.BridgeEvents.snapshot()))
+            }
+            "bridge.cmd.write" -> {
+                val command=args.getString("command").orEmpty().trim()
+                if(command.isEmpty())throw RemoteDenied(400,"命令不能为空")
+                if(command.length>256||command.any{it=='\n'||it=='\r'||it=='\u0000'})throw RemoteDenied(400,"命令格式不正确")
+                val target=args.getString("server").orEmpty().trim()
+                val snap=agent.bridge.BridgeServer.snapshot()
+                @Suppress("UNCHECKED_CAST")
+                val servers=(snap["servers"] as? List<Map<String,Any>>).orEmpty()
+                val names=servers.filter { it["connected"]==true && (target.isEmpty()||it["name"]==target) }.map { it["name"].toString() }
+                if(names.isEmpty())throw RemoteDenied(404,"没有已连接的桥客户端" + if(target.isEmpty()) "" else "（$target）")
+                val id="w"+System.nanoTime()
+                agent.bridge.BridgeServer.sendCommand(names,id,command)
+                JSONObject().apply { put("sent",names);put("id",id) }
             }
             "feedback.read" -> {
                 val store=RemoteDataStore(directory(plugin,service))

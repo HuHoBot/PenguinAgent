@@ -2410,3 +2410,196 @@ code {
 .cmd-row[hidden] {
     display: none;
 }
+
+/* ── 记忆库 / AI 配置（侧边栏一级页面） ── */
+
+/* ── 记忆库 / AI 配置（侧边栏一级页面） ── */
+.memory-node{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:12px 0;display:grid;gap:6px;animation:memory-in .4s cubic-bezier(.22,.8,.36,1) both}
+.memory-node:hover{border-color:var(--accent)}
+.memory-node strong{font-size:15px}
+.memory-node p{margin:0;line-height:1.7;color:var(--text);word-break:break-word}
+.memory-node .muted{font-size:12px}
+.memory-actions{display:flex;gap:8px;margin-top:4px}
+.memory-editor{border:1px dashed var(--border);border-radius:12px;padding:14px;margin:14px 0;display:grid;gap:10px}
+.memory-editor input,.memory-editor textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:8px}
+.env-banner{border-radius:14px;padding:26px 22px;margin:14px 0;color:#e8f2ff;font-size:16px;position:relative;overflow:hidden;background:linear-gradient(135deg,#0b2a4a,#123f6d 55%,#0a1f38);border:1px solid rgba(120,170,220,.35);animation:memory-in .5s cubic-bezier(.22,.8,.36,1) both}
+.env-banner::after{content:attr(data-em);position:absolute;right:16px;top:50%;transform:translateY(-50%);font-size:30px;animation:env-float 9s ease-in-out infinite}
+@keyframes env-float{0%,100%{transform:translate(0,-50%) rotate(-4deg)}50%{transform:translate(-26px,-42%) rotate(6deg)}}
+@keyframes memory-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.memory-node,.env-banner{animation:none!important}.env-banner::after{animation:none!important}}
+
+/* ───────────── 记忆库 · 可选主题氛围（匹配特殊主题名时启用） ───────────── */
+
+body.mg-env-page {
+    background:
+        radial-gradient(1200px 500px at 85% -10%, rgba(34, 211, 238, 0.10), transparent 60%),
+        radial-gradient(900px 420px at 10% 110%, rgba(14, 116, 187, 0.16), transparent 65%),
+        linear-gradient(180deg, #061426 0%, #05101f 40%, #040a14 100%);
+    background-attachment: fixed;
+}
+
+body.mg-env-page #content::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+        radial-gradient(2px 2px at 12% 30%, rgba(103, 232, 249, 0.5), transparent 100%),
+        radial-gradient(1.5px 1.5px at 32% 62%, rgba(103, 232, 249, 0.35), transparent 100%),
+        radial-gradient(2px 2px at 58% 22%, rgba(125, 211, 252, 0.4), transparent 100%),
+        radial-gradient(1.5px 1.5px at 76% 48%, rgba(103, 232, 249, 0.3), transparent 100%),
+        radial-gradient(2px 2px at 88% 74%, rgba(125, 211, 252, 0.35), transparent 100%),
+        radial-gradient(1.5px 1.5px at 44% 84%, rgba(103, 232, 249, 0.25), transparent 100%);
+    animation: env-drift 26s ease-in-out infinite alternate;
+}
+
+@keyframes env-drift {
+    from { transform: translate3d(0, 0, 0); opacity: 0.8; }
+    to   { transform: translate3d(-18px, -26px, 0); opacity: 1; }
+}
+
+body.mg-env-page .env-banner {
+    background: linear-gradient(135deg, rgba(8, 47, 84, 0.92), rgba(18, 78, 139, 0.85) 55%, rgba(7, 30, 56, 0.92));
+    border: 1px solid rgba(103, 232, 249, 0.28);
+    box-shadow: 0 10px 34px rgba(2, 12, 27, 0.55), inset 0 1px 0 rgba(148, 210, 255, 0.12);
+}
+
+/* 记忆节点 · 卡片化 */
+.memory-node {
+    position: relative;
+    background: linear-gradient(180deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin: 12px 0;
+    display: grid;
+    gap: 6px;
+    box-shadow: 0 4px 18px rgba(2, 8, 20, 0.35);
+    transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    animation: memory-in 0.4s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+}
+.memory-node:hover {
+    border-color: rgba(103, 232, 249, 0.45);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 26px rgba(2, 12, 27, 0.5);
+}
+.memory-node strong { font-size: 15px; letter-spacing: 0.2px; }
+.memory-node .muted {
+    font-size: 12px;
+    color: var(--accent);
+    background: rgba(103, 232, 249, 0.08);
+    border: 1px solid rgba(103, 232, 249, 0.18);
+    border-radius: 999px;
+    padding: 1px 10px;
+    justify-self: start;
+}
+.memory-node p { margin: 0; line-height: 1.7; color: var(--text); word-break: break-word; }
+
+.memory-actions { display: flex; gap: 8px; margin-top: 6px; }
+.memory-actions button {
+    font: inherit;
+    font-size: 13px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface-3);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+.memory-actions button:hover { border-color: var(--accent); background: var(--surface-2); }
+
+/* 新建记忆按钮 */
+.memory-new-btn {
+    font: inherit;
+    font-size: 14px;
+    padding: 8px 18px;
+    border-radius: 999px;
+    border: 1px solid rgba(103, 232, 249, 0.35);
+    background: rgba(103, 232, 249, 0.10);
+    color: var(--accent);
+    cursor: pointer;
+    margin: 12px 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.memory-new-btn:hover { background: rgba(103, 232, 249, 0.18); border-color: var(--accent); }
+
+/* 编辑器 */
+.memory-editor {
+    border: 1px dashed rgba(103, 232, 249, 0.35);
+    border-radius: 14px;
+    padding: 16px;
+    margin: 14px 0;
+    display: grid;
+    gap: 10px;
+    background: rgba(103, 232, 249, 0.04);
+}
+.memory-editor input,
+.memory-editor textarea {
+    width: 100%;
+    font: inherit;
+    padding: 10px 12px;
+    border: 1px solid var(--line-strong);
+    background: var(--input);
+    color: var(--text);
+    border-radius: 10px;
+}
+.memory-editor input:focus,
+.memory-editor textarea:focus { outline: none; border-color: var(--accent); }
+
+.memory-banner {
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin: 14px 0;
+    color: var(--text);
+    font-size: 15px;
+    background: linear-gradient(135deg, var(--surface-2), var(--surface));
+    border: 1px solid var(--line-strong);
+    animation: memory-in 0.5s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+}
+
+@keyframes memory-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+    .memory-node, .env-banner, .memory-banner { animation: none !important; }
+    .env-banner::after { animation: none !important; }
+    body.mg-env-page #content::before { animation: none !important; }
+}
+
+/* ───────────── AI 配置页（ai.yml · 即时保存卡片） ───────────── */
+
+.ai-note {
+    font-size: 13px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    padding: 10px 14px;
+    margin: 0 0 14px;
+    background: rgba(103, 232, 249, 0.05);
+    line-height: 1.6;
+}
+.ai-save-bar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0;
+    background: linear-gradient(180deg, transparent, var(--bg) 40%);
+}
+.ai-save-bar button {
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 26px;
+    border-radius: 12px;
+    border: 1px solid rgba(103, 232, 249, 0.4);
+    background: linear-gradient(135deg, rgba(103, 232, 249, 0.16), rgba(34, 211, 238, 0.10));
+    color: var(--accent);
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+.ai-save-bar button:hover { border-color: var(--accent); background: rgba(103, 232, 249, 0.22); }
+.ai-save-bar button:disabled { opacity: 0.5; cursor: default; }

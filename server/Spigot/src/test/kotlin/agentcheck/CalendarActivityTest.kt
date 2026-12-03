@@ -68,10 +68,13 @@ class CalendarActivityTest {
             store.recordDeath("u-1")
             // 用直连 SQL 写入历史日期，验证跨月与累计口径
             DriverManager.getConnection("jdbc:sqlite:${File(dir, "activity.db").absolutePath}").use { raw ->
-                val month = YearMonth.now()
-                for (day in listOf(1, 2, 3, month.lengthOfMonth())) {
+                // 历史日期一律取"今天之前"的相对日期，避免与今天撞车导致去重少记
+                // （2026-12-03 曾因固定取本月 1/2/3 号与今天重合，totalDays 少 1 而失败）
+                val today = LocalDate.now()
+                val past = listOf(today.minusDays(1), today.minusDays(2), today.minusDays(3))
+                for (day in past) {
                     raw.prepareStatement("INSERT OR IGNORE INTO player_days(uuid,day) VALUES(?,?)").use { st ->
-                        st.setString(1, "u-1"); st.setString(2, month.atDay(day).toString()); st.executeUpdate()
+                        st.setString(1, "u-1"); st.setString(2, day.toString()); st.executeUpdate()
                     }
                 }
                 raw.prepareStatement("INSERT OR IGNORE INTO player_days(uuid,day) VALUES(?,?)").use { st ->
@@ -86,7 +89,9 @@ class CalendarActivityTest {
             }
             snap = store.snapshot("u-1")!!
             assertEquals(5, snap.totalDays, "今天 1 次 + 历史 4 次")
-            assertEquals(4, snap.monthDays, "上月 1 天不计入本月")
+            val expectedMonthDays = 1 + listOf(LocalDate.now().minusDays(1), LocalDate.now().minusDays(2), LocalDate.now().minusDays(3))
+                .count { YearMonth.from(it) == YearMonth.now() }
+            assertEquals(expectedMonthDays, snap.monthDays, "上月 1 天不计入本月")
             assertEquals(3, snap.kills)
             assertEquals(1, snap.deaths)
             assertEquals(12, snap.expLevel)

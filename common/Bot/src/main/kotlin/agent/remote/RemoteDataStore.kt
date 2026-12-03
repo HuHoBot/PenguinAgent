@@ -94,12 +94,52 @@ class RemoteDataStore(private val directory: File) {
         if(!id.isNullOrBlank()){val item=all.filterIsInstance<JSONObject>().firstOrNull {it.getString("id")==id}?:return@synchronized JSONObject().apply {put("ok",false);put("error","反馈不存在")};return@synchronized JSONObject().apply {put("ok",true);put("item",item)} }
         val offset=query.getIntValue("offset").coerceIn(0,10000);val limit=(query.getIntValue("limit").takeIf {it>0}?:30).coerceAtMost(50);val items=all.filterIsInstance<JSONObject>().sortedByDescending {it.getLongValue("created_at")};JSONObject().apply {put("ok",true);put("total",items.size);put("items",items.drop(offset).take(limit));put("next",(offset+limit).takeIf {it<items.size})}
     }
-    fun writeFeedback(args: JSONObject): JSONObject=synchronized(lock){
-        require(isLocal()) {"服务器本地存储尚未启用"};val data=readFile(active);val all=data.getJSONArray("feedback")?:JSONArray();val action=args.getString("action")?:"create"
-        when(action){
-            "create"->{require(all.size<10000) {"反馈数量已达服务器本地维护上限"};val title=args.getString("title")?.trim().orEmpty();val body=args.getString("body")?.trim().orEmpty();val author=args.getString("author")?.trim().orEmpty().ifBlank {"访客"};require(title.length in 3..100&&body.length in 10..8000&&author.length in 1..32);val id=RemoteCrypto.nonce();val now=System.currentTimeMillis();val item=JSONObject().apply {put("id",id);put("title",title);put("body",body);put("author",author);put("state","open");put("created_at",now);put("updated_at",now)};all.add(item);data["feedback"]=all;atomic(active,seal(data.toJSONString()));JSONObject().apply {put("ok",true);put("item",item)}}
-            "update","delete"->{val id=args.getString("id")?:error("反馈标识缺失");val current=all.filterIsInstance<JSONObject>().firstOrNull {it.getString("id")==id}?:error("反馈不存在");if(action=="delete"){all.remove(current);data["feedback"]=all}else{val state=args.getString("state")?:error("反馈状态缺失");require(state in setOf("open","resolved","conflict"));current["state"]=state;current["updated_at"]=System.currentTimeMillis()};atomic(active,seal(data.toJSONString()));JSONObject().apply {put("ok",true);put("item",current)}}
-            else->error("不支持的反馈操作")
+    fun writeFeedback(args: JSONObject): JSONObject = synchronized(lock) {
+        require(isLocal()) { "服务器本地存储尚未启用" }
+        val data = readFile(active)
+        val all = data.getJSONArray("feedback") ?: JSONArray()
+        val action = args.getString("action") ?: "create"
+        when (action) {
+            "create" -> {
+                require(all.size < 10000) { "反馈数量已达服务器本地维护上限" }
+                val title = args.getString("title")?.trim().orEmpty()
+                val body = args.getString("body")?.trim().orEmpty()
+                val author = args.getString("author")?.trim().orEmpty().ifBlank { "访客" }
+                require(title.length in 3..100 && body.length in 10..8000 && author.length in 1..32)
+                val id = RemoteCrypto.nonce()
+                val now = System.currentTimeMillis()
+                val item = JSONObject().apply {
+                    put("id", id); put("title", title); put("body", body); put("author", author)
+                    put("state", "open"); put("created_at", now); put("updated_at", now)
+                }
+                all.add(item); data["feedback"] = all
+                atomic(active, seal(data.toJSONString()))
+                JSONObject().apply { put("ok", true); put("item", item) }
+            }
+            "update", "delete" -> {
+                val id = args.getString("id") ?: error("反馈标识缺失")
+                val current = all.filterIsInstance<JSONObject>().firstOrNull { it.getString("id") == id }
+                    ?: error("反馈不存在")
+                if (action == "delete") {
+                    all.remove(current); data["feedback"] = all
+                } else {
+                    val comment = args.getString("comment")
+                    val state = args.getString("state")
+                    require(state != null || comment != null) { "缺少要更新的字段" }
+                    if (state != null) {
+                        require(state in setOf("open", "resolved", "conflict"))
+                        current["state"] = state
+                    }
+                    if (comment != null) {
+                        require(comment.length in 0..500) { "评论最长 500 字" }
+                        if (comment.isBlank()) current.remove("comment") else current["comment"] = comment
+                    }
+                    current["updated_at"] = System.currentTimeMillis()
+                }
+                atomic(active, seal(data.toJSONString()))
+                JSONObject().apply { put("ok", true); put("item", current) }
+            }
+            else -> error("不支持的反馈操作")
         }
     }
     fun savePublicity(value: JSONObject,revision: Int): JSONObject=synchronized(lock){
