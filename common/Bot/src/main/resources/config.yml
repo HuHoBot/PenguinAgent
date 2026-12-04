@@ -1,3 +1,7 @@
+# ── 分支标识（迁移系统使用，请勿删除） ──
+branch:
+  id: agent
+  migrated-from: 'fresh-install'
 # HuHoBot Agent 配置；详细解释与示例见 data/Q&A.txt。
 config-version: 19
 # 服务器名称显示在查在线图片、入服提示和服务器通知中。支持 MiniMessage（如 <gradient:#22ccee:#aa66ee>名称</gradient>）、§/& 颜色码。请使用单引号包住颜色开头的值。

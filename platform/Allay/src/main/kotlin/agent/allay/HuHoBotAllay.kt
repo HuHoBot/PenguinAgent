@@ -38,6 +38,10 @@ class HuHoBotAllay : Plugin(), HuHoBot {
         }
         configManager = AllayConfigManager(this)
         configManager.initialize()
+        // 分支迁移：其它发行版/分支的 jar 直接替换为本分支时，自动迁移配置并矫正 URL
+        agent.migration.BranchMigration.flatYamlLoader = { file -> AllayConfigManager.parseYaml(file) }
+        runCatching { agent.migration.BranchMigration.run(pluginContainer.dataFolder().toFile(), configManager.configFile) { log_info(it) } }
+            .onFailure { log_warning("分支迁移跳过: " + (it.message ?: it.javaClass.simpleName)) }
         log_info("HuHoBot Penguin（Allay 原生版）核心 v" + CORE_VERSION + " · 适配 v" + ADAPTER_VERSION + " 正在加载…")
         // 公共运行时：配置、Markdown 模板、WebUI、远程管理、QQ 客户端、OTA 检查
         initializeRuntime()

@@ -105,6 +105,19 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         agent.spigot.onlinelist.SkinDiskCache.configure(dataFolder)
         configManager = ConfigManager(this)
         configManager.initialize()
+        // 分支迁移：其它发行版/分支的 jar 直接替换为本分支时，自动迁移配置并矫正 URL
+        agent.migration.BranchMigration.flatYamlLoader = { file ->
+            val yaml = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file)
+            val out = mutableMapOf<String, String>()
+            for (key in yaml.getKeys(true)) {
+                val v = yaml.get(key) ?: continue
+                if (v is org.bukkit.configuration.ConfigurationSection) continue
+                out[key] = if (v is List<*>) com.alibaba.fastjson.JSON.toJSONString(v) else v.toString()
+            }
+            out
+        }
+        runCatching { agent.migration.BranchMigration.run(dataFolder, configManager.configFile) { log_info(it) } }
+            .onFailure { log_warning("分支迁移跳过: " + (it.message ?: it.javaClass.simpleName)) }
         agent.spigot.manager.FoliaScheduler.configure(configManager.serverModeOverride())
         val detectedMode = agent.spigot.manager.FoliaScheduler.mode()
         log_info("调度模式：${detectedMode.name.lowercase()}（plugin.yml 声明不参与判断；compatibility.server-mode=${pluginConfigMode()}）")
