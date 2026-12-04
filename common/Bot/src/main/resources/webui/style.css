@@ -2148,6 +2148,11 @@ code {
 
 /* 浮动保存 */
 
+/* 浮动保存按钮出现时，给表单底部留出位置，最后几行不会被它盖住。 */
+#config-form {
+    padding-bottom: 72px;
+}
+
 .fab {
     position: fixed;
     right: clamp(18px, 3vw, 40px);
