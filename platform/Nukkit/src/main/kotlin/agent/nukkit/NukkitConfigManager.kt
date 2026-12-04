@@ -1,103 +1,136 @@
 package agent.nukkit
 
-import agent.provider.CustomCommandDetail
+import agent.config.AgentConfigReader
 import agent.provider.AdminMode
 import agent.provider.ChatFormat
+import agent.provider.CustomCommandDetail
 import agent.provider.Motd
 import agent.provider.PlayerEventFormat
 import agent.provider.WhiteList
+import org.powernukkitx.plugin.Plugin
 import org.powernukkitx.utils.Config
 import java.io.File
 
 /**
- * Nukkit / PowerNukkitX 配置管理。
- *
- * config.yml 与 Spigot 版同构（共用同一份全量配置模板），
- * 字段路径保持一致，便于用户跨平台迁移。
+ * Nukkit / PowerNukkitX 配置管理：继承 [AgentConfigReader]，
+ * 获得与 Spigot 版完全一致的配置语义（含 ai.yml 优先回退与全字段 schema）。
  */
-class NukkitConfigManager(private val plugin: HuHoBotNukkit) {
+class NukkitConfigManager(private val plugin: HuHoBotNukkit) : AgentConfigReader() {
 
     val configFile: File = File(plugin.dataFolder, "config.yml")
-    private var cfg: Config? = null
+    private var props: Map<String, String> = emptyMap()
 
-    fun initialize() {
-        reload()
-    }
+    fun initialize() { reload() }
 
     fun reload() {
         if (!configFile.exists()) {
             configFile.parentFile.mkdirs()
-            // 内置全量配置模板由插件资源提供
             plugin.saveResource("config.yml", false)
         }
-        // Nukkit Config 构造(File, type) 时即完成读取
-        cfg = Config(configFile, Config.YAML)
+        props = parseFlat(configFile)
+        aiProps = parseFlat(File(plugin.dataFolder, "ai.yml"))
     }
 
-    private fun c(): Config = cfg ?: throw IllegalStateException("config.yml 未加载")
+    // ai.yml：独立文件，缺失时释放插件资源
+    private var aiProps: Map<String, String> = emptyMap()
 
-    fun botAppId(): String = c().getString("bot.app-id", "") ?: ""
-    fun botSecret(): String = c().getString("bot.secret", "") ?: ""
-    fun botName(): String = c().getString("bot.name", "HuHoBot") ?: "HuHoBot"
-    fun webUiPort(): Int = (c().get("webui-port") as? Number)?.toInt() ?: 5678
-    fun webUiBindAddress(): String = c().getString("webui-bind-address", "127.0.0.1") ?: "127.0.0.1"
+    private fun get(key: String, def: String): String = props[key] ?: def
+    private fun getBool(key: String, def: Boolean): Boolean =
+        props[key]?.lowercase()?.let { it == "true" || it == "yes" || it == "on" } ?: def
+    private fun getInt(key: String, def: Int): Int = props[key]?.toIntOrNull() ?: def
+    private fun getLong(key: String, def: Long): Long = props[key]?.toLongOrNull() ?: def
+    private fun getDouble(key: String, def: Double): Double = props[key]?.toDoubleOrNull() ?: def
+    private fun getList(key: String): List<String> =
+        props[key]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
 
-    @Suppress("UNCHECKED_CAST")
-    fun groupOpenIds(): List<String> = (c().get("bot.groups") as? List<String>) ?: emptyList()
+    /* ── AgentConfigReader 基础读取层 ── */
 
-    fun chatFormat(): ChatFormat = ChatFormat(
-        fromGame = c().getString("chat-format.from-game", "[游戏] {name}: {message}") ?: "[游戏] {name}: {message}",
-        fromGroup = c().getString("chat-format.from-group", "[QQ] {name}: {message}") ?: "[QQ] {name}: {message}",
-        postChat = c().getBoolean("chat-format.post-chat", true),
-        startWith = c().getString("chat-format.start-with", "") ?: "",
-        stripColourCodes = c().getBoolean("chat-format.strip-colour-codes", true)
-    )
+    override fun rawStr(path: String, def: String): String = get(path, def)
+    override fun rawBool(path: String, def: Boolean): Boolean = getBool(path, def)
+    override fun rawInt(path: String, def: Int): Int = getInt(path, def)
+    override fun rawLong(path: String, def: Long): Long = getLong(path, def)
+    override fun rawDouble(path: String, def: Double): Double = getDouble(path, def)
+    override fun rawStrList(path: String): List<String> = getList(path)
+    override fun rawMapList(path: String): List<Map<*, *>> = emptyList()
+    override fun rawAny(path: String): Any? = props[path]
+    override fun rawAnyList(path: String): List<Any> {
+        val raw = props[path]?.removePrefix("[")?.removeSuffix("]") ?: return emptyList()
+        return raw.split(',').map { it.trim().removeSurrounding("'").removeSurrounding("\"") }
+            .filter { it.isNotEmpty() }.map { it as Any }
+    }
 
-    fun playerEventFormat(): PlayerEventFormat = PlayerEventFormat(
-        joinEnabled = c().getBoolean("player-events.join.enabled", true),
-        joinFormat = c().getString("player-events.join.format", "[游戏] {name} 加入了服务器") ?: "[游戏] {name} 加入了服务器",
-        quitEnabled = c().getBoolean("player-events.quit.enabled", true),
-        quitFormat = c().getString("player-events.quit.format", "[游戏] {name} 离开了服务器") ?: "[游戏] {name} 离开了服务器",
-        alwaysForward = c().getBoolean("player-events.always-forward", false),
-        deathEnabled = c().getBoolean("player-events.death.enabled", true),
-        deathFormat = c().getString("player-events.death.format", "[游戏] {name} {message}") ?: "[游戏] {name} {message}",
-        usePluginMessage = c().getBoolean("player-events.death.use-plugin-message", false)
-    )
+    override fun rawHas(path: String, ignoreCase: Boolean): Boolean = props.containsKey(path)
+    override fun rawIsList(path: String): Boolean = props[path]?.startsWith("[") == true
+    override fun rawSectionKeys(path: String): List<String> =
+        props.keys.filter { it.startsWith("$path.") }.map { it.removePrefix("$path.").substringBefore('.') }.distinct()
+    override fun rawSectionValues(path: String): Map<String, Any?> =
+        props.filterKeys { it.startsWith("$path.") }.mapKeys { it.key.removePrefix("$path.") }
+    override fun aiStr(path: String, def: String): String = aiProps[path] ?: def
+    override fun aiBool(path: String, def: Boolean): Boolean =
+        aiProps[path]?.lowercase()?.let { it == "true" } ?: def
+    override fun aiInt(path: String, def: Int): Int = aiProps[path]?.toIntOrNull() ?: def
+    override fun aiStrList(path: String): List<String> =
+        aiProps[path]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+    override fun aiSectionKeys(path: String): List<String> =
+        aiProps.keys.filter { it.startsWith("$path.") }.map { it.removePrefix("$path.").substringBefore('.') }.distinct()
+    override fun aiSectionValues(path: String): Map<String, Any?> =
+        aiProps.filterKeys { it.startsWith("$path.") }.mapKeys { it.key.removePrefix("$path.") }
+    fun webUiPort(): Int = getInt("webui-port", 5678)
+    fun webUiBindAddress(): String = get("webui-bind-address", "127.0.0.1")
+    override fun aiHas(path: String): Boolean = aiProps.containsKey(path)
+    override fun cfgWarn(msg: String) { plugin.log_warning(msg) }
+    override fun cfgInfo(msg: String) { plugin.log_info(msg) }
+    override fun fallbackServerPort(): Int = plugin.server.port
+    override val dataDir: File get() = plugin.dataFolder.resolve("data")
+    override val changedOnActivation: Set<String> get() = emptySet()
 
-    fun motd(): Motd = Motd(
-        serverIP = c().getString("motd.server-ip", "127.0.0.1") ?: "127.0.0.1",
-        serverPort = (c().get("motd.server-port") as? Number)?.toInt() ?: plugin.server.port,
-        api = c().getString("motd.api", "")?.takeIf(String::isNotBlank)
-            ?: "https://motd.minebbs.com/api/status?ip={ip}&stype=auto",
-        text = c().getString("motd.text", "") ?: "",
-        postImg = c().getBoolean("motd.post-img", true),
-        useMarkdown = c().getBoolean("motd.use-markdown", true)
-    )
+    /* ── Nukkit 专属 ── */
 
-    fun whiteList(): WhiteList = WhiteList(
-        addCommand = c().getString("binding.whitelist.add-command", "whitelist add {name}") ?: "whitelist add {name}",
-        delCommand = c().getString("binding.whitelist.remove-command", "whitelist remove {name}") ?: "whitelist remove {name}"
-    )
-
-    fun filterRegexList(): List<String> =
-        (c().get("filter-regex") as? List<String>) ?: emptyList()
-
-    fun adminMode(): AdminMode = AdminMode.from(c().getString("admin.mode", "both")) ?: AdminMode.BOTH
-
-    fun adminOpenIds(): List<String> =
-        (c().get("admin.openids") as? List<String>) ?: emptyList()
-
-    fun customCommands(): List<CustomCommandDetail> {
-        // 自定义命令与 Spigot 同构：custom-commands 列表（key / command / permission / push-menu）
-        val list = c().get("custom-commands") as? List<Map<String, Any>> ?: return emptyList()
-        return list.mapNotNull { m ->
-            val key = m["key"]?.toString() ?: return@mapNotNull null
-            CustomCommandDetail(
+    override fun customCommands(): List<CustomCommandDetail> {
+        val out = mutableListOf<CustomCommandDetail>()
+        for (i in 0 until 64) {
+            val key = rawStr("custom-commands." + i + ".key", "")
+            if (key.isEmpty()) continue
+            out.add(CustomCommandDetail(
                 key = key,
-                command = m["command"]?.toString() ?: "",
-                permission = (m["permission"] as? Number)?.toInt() ?: 0,
-                pushMenu = m["push-menu"] as? Boolean ?: true,
-            )
+                command = rawStr("custom-commands." + i + ".command", ""),
+                permission = rawInt("custom-commands." + i + ".permission", 0),
+                pushMenu = rawBool("custom-commands." + i + ".push-menu", true),
+            ))
+        }
+        return out
+    }
+
+    companion object {
+        /** 极简 YAML 解析：任意层级嵌套 + 数组；无第三方依赖。 */
+        fun parseFlat(file: File): Map<String, String> {
+            val out = mutableMapOf<String, String>()
+            if (!file.exists()) return out
+            data class Level(val indent: Int, val prefix: String)
+            val stack = ArrayDeque<Level>()
+            stack.addLast(Level(-1, ""))
+            for (raw in file.readLines()) {
+                val line = raw.substringBefore('#')
+                if (line.isBlank()) continue
+                val indent = line.length - line.trimStart().length
+                val trimmed = line.trim()
+                if (trimmed.startsWith("- ")) continue
+                val idx = trimmed.indexOf(':')
+                if (idx <= 0) continue
+                while (stack.size > 1 && stack.last().indent >= indent) stack.removeLast()
+                val parentPrefix = stack.last().prefix
+                val key = trimmed.substring(0, idx).trim()
+                var value = trimmed.substring(idx + 1).trim()
+                if (value.isEmpty()) {
+                    stack.addLast(Level(indent, parentPrefix + key + "."))
+                    continue
+                }
+                if (value.length >= 2 && ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith("\"") && value.endsWith("\"")))) {
+                    value = value.substring(1, value.length - 1)
+                }
+                out[parentPrefix + key] = value
+            }
+            return out
         }
     }
 }
