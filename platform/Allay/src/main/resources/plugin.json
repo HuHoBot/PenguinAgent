@@ -1,0 +1,8 @@
+{
+  "name": "HuHoBotPenguin",
+  "entrance": "agent.allay.HuHoBotAllay",
+  "version": "1.0.0",
+  "apiVersion": "1.0.0",
+  "description": "HuHoBot Penguin 原生 Allay 版：QQ 群互通 + AI Agent + WebUI（核心 2.2.0）",
+  "authors": ["MOCG3D"]
+}

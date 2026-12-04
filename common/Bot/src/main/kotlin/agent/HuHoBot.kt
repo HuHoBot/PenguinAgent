@@ -139,7 +139,9 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         WebUiServer.start()
         agent.remote.RemoteManagement.start(this)
         launchQqClient()
-        UpdateChecker.checkOnStartup(this)
+        // OTA 检查失败不应阻止插件启动（部分运行时缺少 add-opens 时反射类加载受限）
+        runCatching { UpdateChecker.checkOnStartup(this) }
+            .onFailure { log_warning("OTA 检查跳过: " + (it.message ?: it.javaClass.simpleName)) }
     }
 
     /** 平台停止时调用，释放 SDK 日志桥接和公共运行时资源。 */

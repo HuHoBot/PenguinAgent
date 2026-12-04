@@ -783,9 +783,9 @@ function memoryCard() {
             const isEnv = bank === dcy("5rex5bqm5rGC57Si5LmL5rW3");
             setEnvPage(isEnv);
             const banner = h("div", isEnv ? "env-banner" : "memory-banner",
-                isEnv ? decodeURIComponent(escape(atob("5q2j5Zyo5rex5rW35Lit6YGo5ri44oCm4oCm"))) + "（" + (data.nodes || []).length + " " + decodeURIComponent(escape(atob("5q616K6w5b+G5rKJ55yg5LqO5q2k"))) + "）"
+                isEnv ? dcy("5q2j5Zyo5rex5rW35Lit6YGo5ri44oCm4oCm") + "（" + (data.nodes || []).length + " " + dcy("5q616K6w5b+G5rKJ55yg5LqO5q2k") + "）"
                       : "记忆库：" + bank + "（" + (data.nodes || []).length + " 条记忆）");
-            if (typeof isEnv !== "undefined" && isEnv) banner.setAttribute("data-em", decodeURIComponent(escape(atob("8J+Qsw=="))));
+            if (typeof isEnv !== "undefined" && isEnv) banner.setAttribute("data-em", dcy("8J+Qsw=="));
             w.appendChild(banner);
             const editor = h("div", "memory-editor hidden");
             const ti = h("input"); ti.placeholder = "记忆标题";
