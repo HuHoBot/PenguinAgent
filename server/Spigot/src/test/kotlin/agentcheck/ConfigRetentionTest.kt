@@ -17,6 +17,53 @@ class ConfigRetentionTest {
         assertEquals(upgraded,ConfigUpgrade.transform(upgraded,configText))
     }
 
+    @Test fun webUiCommandSettingsCanBeSavedOverBundledScalarSwitches() {
+        // WebUI 的命令分节对每条命令都写 enable / pushMenu / priority；默认配置里是 `删除白名单: true` 简写。
+        val changes = linkedMapOf<String, Any?>(
+            "commands.删除白名单.enable" to true,
+            "commands.删除白名单.pushMenu" to false,
+            "commands.删除白名单.priority" to 30,
+            "commands.查在线.pushMenu" to true
+        )
+        val patched = ConfigUpgrade.patch(configText.replace("\r\n", "\n"), changes)
+        val c = YamlConfiguration().apply { loadFromString(patched) }
+        assertTrue(c.getBoolean("commands.删除白名单.enable"))
+        assertFalse(c.getBoolean("commands.删除白名单.pushMenu", true))
+        assertEquals(30, c.getInt("commands.删除白名单.priority"))
+        // 只改了 pushMenu 的命令保留原来的启用状态
+        assertTrue(c.getBoolean("commands.查在线.enable"))
+        assertTrue(c.getBoolean("commands.查在线.pushMenu"))
+        assertTrue(patched.contains("  删除白名单:\n    enable: true\n    pushMenu: false\n    priority: 30\n"))
+        // 再保存一次走原位替换，不会重复插入子键
+        val again = ConfigUpgrade.patch(patched, mapOf("commands.删除白名单.pushMenu" to true))
+        assertTrue(YamlConfiguration().apply { loadFromString(again) }.getBoolean("commands.删除白名单.pushMenu"))
+        assertEquals(1, Regex("删除白名单:").findAll(again).count())
+        // 未涉及的命令保持原样
+        assertTrue(again.contains("  查信息: true\n"))
+    }
+
+    @Test fun webUiCommandSettingsCanBeSavedForCommandsMissingFromConfig() {
+        // 后来新增、默认配置里没有的命令：WebUI 同样连续写三个子键，父项要能逐个追加。
+        val raw = configText.replace("\r\n", "\n")
+        assertFalse(raw.contains("压缩保留"))
+        val patched = ConfigUpgrade.patch(raw, linkedMapOf<String, Any?>(
+            "commands.压缩保留.enable" to true,
+            "commands.压缩保留.pushMenu" to false,
+            "commands.压缩保留.priority" to 50,
+            "brand-new.section.deep" to listOf("a", "b")
+        ))
+        val c = YamlConfiguration().apply { loadFromString(patched) }
+        assertTrue(c.getBoolean("commands.压缩保留.enable"))
+        assertFalse(c.getBoolean("commands.压缩保留.pushMenu", true))
+        assertEquals(50, c.getInt("commands.压缩保留.priority"))
+        assertEquals(listOf("a", "b"), c.getStringList("brand-new.section.deep"))
+        assertFalse(patched.contains("{\"enable\""), "新增命令段不应写成一行 JSON")
+        // 再次保存走原位替换
+        val again = ConfigUpgrade.patch(patched, mapOf("commands.压缩保留.priority" to 7))
+        assertEquals(7, YamlConfiguration().apply { loadFromString(again) }.getInt("commands.压缩保留.priority"))
+        assertEquals(1, Regex("压缩保留").findAll(again).count())
+    }
+
     @Test fun explicitAndLegacyOptionsAreNeverDeletedOnReload() {
         val raw="""# 我自己的服务器配置，不能删
 config-version: 18

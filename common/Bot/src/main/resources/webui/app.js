@@ -660,7 +660,8 @@ function updateSaveUi() {
     const save = $("#save-btn");
     if (save) save.classList.toggle("hidden", !isConfig);
     $("#dirty-chip").classList.toggle("hidden", !(isConfig && state.dirty));
-    $("#fab-save").classList.toggle("hidden", !(isConfig && state.dirty));
+    // 顶部「保存更改」在视野内时不再浮出第二个按钮，避免重复且遮住表格右下角的输入框。
+    $("#fab-save").classList.toggle("hidden", !(isConfig && state.dirty && !state.saveButtonInView));
 }
 
 async function confirmDiscard() {
@@ -1382,6 +1383,11 @@ function renderScopeCard(section) {
     controls.appendChild(selectWrap);
 
     if (isGroup) {
+        const rebuild = button("btn btn-ghost btn-sm", "重新同步本群面板", "i-layers");
+        rebuild.title = "群里 @机器人 不弹出指令面板时使用：删掉本群所用的 QQ 指令面板并按当前配置重建";
+        rebuild.addEventListener("click", () => rebuildGroupPanel(rebuild, scope));
+        controls.appendChild(rebuild);
+
         const reset = button("btn btn-ghost btn-sm", "恢复全局配置", "i-refresh");
         reset.title = "删除该群的覆盖配置，恢复使用全局设置";
         reset.addEventListener("click", () => resetGroupScope(section, scope));
@@ -1414,6 +1420,29 @@ function renderScopeCard(section) {
     });
 
     return card;
+}
+
+async function rebuildGroupPanel(trigger, scope) {
+    const ok = await askConfirm({
+        title: "重新同步本群面板？",
+        message: "将删掉「" + groupLabel(scope) + "」所用的 QQ 指令面板并重新创建。"
+            + "用于面板在 QQ 端整块不显示、普通保存同步也救不回来的情况；"
+            + "与本群共用同一面板的群会一起重建。",
+        okText: "删除并重建",
+    });
+    if (!ok) return;
+    trigger.disabled = true;
+    try {
+        const result = await request("/api/group-panel/rebuild", {
+            method: "POST",
+            body: { group: scope },
+        });
+        toast(result.message || "面板已重新建好", "success");
+    } catch (error) {
+        toast("重建面板失败：" + error.message, "error");
+    } finally {
+        trigger.disabled = false;
+    }
 }
 
 async function resetGroupScope(section, scope) {
@@ -2387,6 +2416,13 @@ function bindEvents() {
 
     $("#save-btn").addEventListener("click", saveConfig);
     $("#fab-save").addEventListener("click", saveConfig);
+    state.saveButtonInView = true;
+    if ("IntersectionObserver" in window) {
+        new IntersectionObserver(([entry]) => {
+            state.saveButtonInView = entry.isIntersecting;
+            updateSaveUi();
+        }).observe($("#save-btn"));
+    }
     $("#status-btn").addEventListener("click", () => activate("status"));
     $("#conn-pill").addEventListener("click", () => activate("status"));
     $("#status-refresh-btn").addEventListener("click", async () => {

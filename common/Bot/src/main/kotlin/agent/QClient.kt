@@ -201,21 +201,43 @@ object QClient {
         groupPanelsSyncRetry?.cancel()
         groupPanelsSyncRetry = null
         val plugin = BotShared.getPlugin()
-        val allCommands = groupMessageHandler.registeredCommands()
-        val customCommands = CustomCommandRegistry.snapshot().filter { it.pushMenu }.map {
+        MenuManager.syncGroupPanels(
+            starter = starter,
+            groupOpenIds = plugin.getGroupOpenIdList(),
+            allBuiltInCommands = groupMessageHandler.registeredCommands(),
+            customCommands = panelCustomCommands()
+        )
+    }
+
+    /**
+     * 删掉并重建某个群的 QQ 指令面板（WebUI「重新同步本群面板」）。
+     * 会发起网络请求并可能等待数秒，不要在服务器主线程调用。
+     */
+    fun rebuildGroupPanel(groupOpenId: String): MenuManager.RebuildResult {
+        if (!::starter.isInitialized || !::groupMessageHandler.isInitialized || !isQqAuthenticated()) {
+            return MenuManager.RebuildResult(false, "QQ 机器人还没连上，连上后再试")
+        }
+        val plugin = BotShared.getPlugin()
+        val result = MenuManager.rebuildGroupPanel(
+            starter = starter,
+            groupOpenId = groupOpenId,
+            groupOpenIds = plugin.getGroupOpenIdList(),
+            allBuiltInCommands = groupMessageHandler.registeredCommands(),
+            customCommands = panelCustomCommands()
+        )
+        // 删掉旧面板后新建失败时，交给常规同步兜底补建，避免群里一直没有面板。
+        if (!result.ok) syncGroupPanels()
+        return result
+    }
+
+    private fun panelCustomCommands(): List<RegisteredCommand> =
+        CustomCommandRegistry.snapshot().filter { it.pushMenu }.map {
             RegisteredCommand(
                 command = it.key,
                 describe = "自定义命令",
                 onlyAdmin = it.permission > 0
             )
         }
-        MenuManager.syncGroupPanels(
-            starter = starter,
-            groupOpenIds = plugin.getGroupOpenIdList(),
-            allBuiltInCommands = allCommands,
-            customCommands = customCommands
-        )
-    }
 
     /** Optional SDK hook: absent in older qqpd-bot-java builds, so resolve it reflectively. */
     private fun installSequenceAllocator(allocator: ((io.github.kloping.qqbot.api.v2.GroupMessageEvent) -> Int)?) {

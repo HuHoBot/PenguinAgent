@@ -270,15 +270,67 @@ object ConfigUpgrade {
         return withEol(patchLf(rawLf, changes), eol)
     }
 
+    /**
+     * 默认配置里命令开关是简写 `commands.<命令>: true`，WebUI 却按 `commands.<命令>.enable / pushMenu / priority`
+     * 逐项保存；父项还是标量时子键无处可写，整次保存会失败。这里把同一命令的子键合并成一个映射整体写入，
+     * 原来的布尔值作为 enable 的默认值（与 ConfigManager 读取时 `commands.X.enable` 回退到 `commands.X` 一致）。
+     */
+    private fun foldScalarCommandSwitches(raw: String, changes: Map<String, Any?>): Map<String, Any?> {
+        if (changes.keys.none { it.startsWith("commands.") }) return changes
+        val doc = document(raw)
+        val result = LinkedHashMap<String, Any?>()
+        val folded = LinkedHashMap<String, LinkedHashMap<String, Any?>>()
+        for ((path, value) in changes) {
+            val parts = path.split('.')
+            val parent = "commands." + parts.getOrNull(1)
+            val scalar = if (parts.size == 3 && parts[0] == "commands") doc.fields[parent]?.value as? ScalarNode else null
+            if (scalar == null) {
+                result[path] = value
+                continue
+            }
+            folded.getOrPut(parent) {
+                linkedMapOf("enable" to (scalar.value.trim().lowercase().toBooleanStrictOrNull() ?: true))
+            }[parts[2]] = value
+        }
+        result.putAll(folded)
+        return result
+    }
+
+    /** 把一个键值写成 YAML 块：非空映射逐层展开成多行，其余值（含列表）写成 JSON 兼容的行内值。 */
+    private fun blockLines(key: String, value: Any?, indent: Int): List<String> {
+        val yamlKey = if (key.matches(Regex("[A-Za-z0-9_-]+"))) key else com.alibaba.fastjson.JSON.toJSONString(key)
+        val prefix = " ".repeat(indent) + yamlKey + ":"
+        if (value is Map<*, *> && value.isNotEmpty()) {
+            return listOf(prefix) + value.entries.flatMap { (childKey, childValue) ->
+                blockLines(childKey.toString(), childValue, indent + 2)
+            }
+        }
+        return listOf(prefix + " " + com.alibaba.fastjson.JSON.toJSONString(value))
+    }
+
     private fun patchLf(raw: String, changes: Map<String, Any?>): String {
         var text = quoteServerName(raw)
-        for ((path, value) in changes) {
+        for ((path, value) in foldScalarCommandSwitches(text, changes)) {
             require(path.isNotBlank() && path.split('.').all { it.isNotBlank() }) { "配置路径无效：$path" }
             val doc = document(text)
             val field = doc.fields[path]
             val json = com.alibaba.fastjson.JSON.toJSONString(value)
             if (field != null) {
                 require(field.value.startMark.line >= field.keyLine) { "不能直接覆盖 YAML 别名引用：$path" }
+                // 单行标量换成映射时写成多行块，而不是一行 JSON，后续逐项修改子键也能原位替换。
+                val keyRow = text.split('\n').getOrNull(field.keyLine).orEmpty()
+                if (value is Map<*, *> && value.isNotEmpty() && field.value is ScalarNode &&
+                    field.value.endMark.line == field.keyLine && keyRow.takeWhile { it == ' ' }.length == field.indent
+                ) {
+                    val rows = text.split('\n').toMutableList()
+                    rows[field.keyLine] = " ".repeat(field.indent) + field.key + ":"
+                    rows.addAll(field.keyLine + 1, value.entries.flatMap { (childKey, childValue) ->
+                        blockLines(childKey.toString(), childValue, field.indent + 2)
+                    })
+                    text = rows.joinToString("\n")
+                    document(text)
+                    continue
+                }
                 // Block sequences/maps/scalars (including zero-indent lists emitted by other tools)
                 // cannot be replaced by an inline value at their first character.
                 if (field.value.endMark.line > field.keyLine) {
@@ -320,8 +372,9 @@ object ConfigUpgrade {
                     if (rows[at].isNotBlank() && indentAt(rows[at]) < indent) break
                     at++
                 }
-                rows.add(at, " ".repeat(indent) + com.alibaba.fastjson.JSON.toJSONString(remainder.first()) + ": " +
-                    com.alibaba.fastjson.JSON.toJSONString(nested))
+                // 新增的嵌套段写成多行块：写成一行 JSON 的话，紧接着再给它加子项（WebUI 对同一命令
+                // 连续写 enable / pushMenu / priority）会因为父项是内联映射而失败。
+                rows.addAll(at, blockLines(remainder.first(), nested, indent))
                 text = rows.joinToString("\n")
             }
             document(text)
