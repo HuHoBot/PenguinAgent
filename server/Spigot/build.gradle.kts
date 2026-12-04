@@ -29,6 +29,8 @@ dependencies {
     implementation("net.kyori:adventure-text-serializer-gson:4.17.0")
     testImplementation(kotlin("test"))
     testImplementation("org.spigotmc:spigot-api:1.16.5-R0.1-SNAPSHOT")
+    // 兼容层测试要真的在 Rhino 上跑一遍转译结果，所以测试期需要编译期可见
+    testImplementation(files("libs/rhino-1.9.1.jar"))
     implementation(project(":common-Bot"))
     implementation(project(":server-AdapterCommon"))
     // 单 jar 多端：把 BungeeCord / Velocity 代理端适配并入主产物（compileOnly 的
