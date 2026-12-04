@@ -26,6 +26,10 @@ java {
     }
 }
 
+kotlin {
+    compilerOptions { freeCompilerArgs.add("-Xjvm-default=all") }
+}
+
 dependencies {
     implementation(kotlin("stdlib"))
 
