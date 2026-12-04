@@ -1,0 +1,21 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+[[mods]]
+modId="huhobotpenguin"
+version="1.0.0"
+displayName="HuHoBot Penguin"
+description="HuHoBot Penguin 原生 Forge 版：QQ 群互通 + AI Agent + WebUI（核心 2.2.0）"
+authors="MOCG3D"
+[[dependencies.huhobotpenguin]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="SERVER"
+[[dependencies.huhobotpenguin]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.22)"
+ordering="NONE"
+side="SERVER"

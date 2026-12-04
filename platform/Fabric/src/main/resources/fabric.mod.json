@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "huhobotpenguin",
+  "version": "${version}",
+  "name": "HuHoBot Penguin",
+  "description": "HuHoBot Penguin 原生 Fabric 版：QQ 群互通 + AI Agent + WebUI（核心 2.2.0）",
+  "authors": ["MOCG3D"],
+  "license": "MIT",
+  "environment": "server",
+  "entrypoints": {
+    "server": ["agent.fabric.HuHoBotFabricMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": ">=1.20"
+  }
+}
