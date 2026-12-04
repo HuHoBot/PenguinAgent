@@ -1,6 +1,8 @@
 package agent.spigot.scripting;
 
 import agent.spigot.HuHoBotSpigot;
+import agent.spigot.scripting.compat.ScriptCompat;
+import agent.spigot.scripting.compat.TranspileResult;
 import org.luaj.vm2.Globals;
 import org.luaj.vm2.LuaError;
 import org.luaj.vm2.LuaValue;
@@ -8,8 +10,9 @@ import org.luaj.vm2.lib.jse.CoerceJavaToLua;
 import org.luaj.vm2.lib.jse.JsePlatform;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.URL;
@@ -248,6 +251,18 @@ public class ScriptAddonLoader {
         return result;
     }
 
+    /** 读取脚本源码；1 MiB 上限与 RhinoBridge 保持一致。 */
+    private static String readSource(File file) throws IOException {
+        if (file.length() > 1024 * 1024) throw new IOException("脚本源码超过 1 MiB");
+        return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+    }
+
+    /** 把兼容层做了什么、做不到什么写进日志。 */
+    private void logCompat(String name, TranspileResult result) {
+        for (String note : result.notes()) plugin.getLogger().info("[" + name + "] " + note);
+        for (String warning : result.warnings()) plugin.getLogger().warning("[" + name + "] " + warning);
+    }
+
     private static String baseName(String fileName) {
         int dot = fileName.lastIndexOf('.');
         return dot < 0 ? fileName : fileName.substring(0, dot);
@@ -301,10 +316,11 @@ public class ScriptAddonLoader {
             globals.set("kv", LuaBridge.wrap(pkg.kv()));
             globals.set("DATA_DIR", pkg.dataDir().getAbsolutePath());
 
-            try (FileInputStream in = new FileInputStream(file)) {
-                LuaValue chunk = globals.load(in, file.getName(), "t", globals);
-                activate(pkg,globals,api,()->chunk.call());
-            }
+            globals.load(ScriptCompat.luaPrelude(), "HuHoBot Lua 兼容层").call();
+            TranspileResult compat = ScriptCompat.prepare(ScriptCompat.Lang.LUA, readSource(file), name);
+            logCompat(name, compat);
+            LuaValue chunk = globals.load(compat.code, file.getName());
+            activate(pkg,globals,api,()->chunk.call());
 
             plugin.getLogger().info("Loaded script addon: " + name);
             return ScriptLoadResult.ok(name);
@@ -331,7 +347,12 @@ public class ScriptAddonLoader {
         BirdScriptApi api=new BirdScriptApi(plugin,pkg.name(),addonStateFolder);
         RhinoBridge session=null;
         try{
-            session=new RhinoBridge();bindCommon(session,api,pkg);session.prepare(pkg.entryFile());
+            // Rhino 1.9.1 缺 class 与 async/await：先降级再编译，旧 GraalJS 脚本才能跑起来。
+            TranspileResult compat = ScriptCompat.prepare(ScriptCompat.Lang.JS, readSource(pkg.entryFile()), pkg.name());
+            logCompat(pkg.name(), compat);
+            session=new RhinoBridge();bindCommon(session,api,pkg);
+            session.eval(ScriptCompat.awaitPrelude());
+            session.prepareSource(compat.code,pkg.entryFile().getName());
             final RhinoBridge ready=session;activate(pkg,ready,api,ready::runPrepared);
             plugin.getLogger().info("Loaded addon: "+pkg.name()+" (bundled JavaScript)");return ScriptLoadResult.ok(pkg.name());
         }catch(Throwable error){closeSession(session);rollback(pkg.name(),api);return ScriptLoadResult.error(pkg.name(),firstLine(error.toString()));}
@@ -375,17 +396,10 @@ public class ScriptAddonLoader {
      */
     private ScriptLoadResult loadPythonScript(ScriptPackage pkg) {
         ClassLoader loader = engineLoader();
-        if (loader == null) {
-            String msg = "1.24 起不再内置 Python 引擎。请把旧版的 HuHoBot-Engine-GraalPy-<版本>.jar 放到 "
-                    + enginesFolder.getPath() + " 以继续运行 Python 扩展，或将 main.py 改写为 main.js";
-            plugin.getLogger().severe("[" + pkg.name() + "] " + msg);
-            return ScriptLoadResult.error(pkg.name(), msg);
-        }
-        Class<?> bridge = findBridge(loader, "GraalPyBridge");
+        Class<?> bridge = loader == null ? null : findBridge(loader, "GraalPyBridge");
         if (bridge == null) {
-            String msg = "engines/ 里没有找到 GraalPy 桥（GraalPyBridge）。请放回旧版的 HuHoBot-Engine-GraalPy-<版本>.jar";
-            plugin.getLogger().severe("[" + pkg.name() + "] " + msg);
-            return ScriptLoadResult.error(pkg.name(), msg);
+            // 没有 GraalPy 时不再直接放弃：把 Python 子集转译成 JavaScript，在 Rhino 上运行。
+            return loadPythonAsJavaScript(pkg);
         }
         Object session = null;
         BirdScriptApi api = new BirdScriptApi(plugin, pkg.name(), addonStateFolder);
@@ -411,6 +425,39 @@ public class ScriptAddonLoader {
             if (previous != null) Thread.currentThread().setContextClassLoader(previous);
         }
     }
+    /**
+     * Python 扩展的兜底通道：转译成 JavaScript 后交给 Rhino。
+     * 转译失败（例如用了 with / 装饰器）时不执行任何东西，直接把第一条错误报给服主。
+     */
+    private ScriptLoadResult loadPythonAsJavaScript(ScriptPackage pkg) {
+        BirdScriptApi api = new BirdScriptApi(plugin, pkg.name(), addonStateFolder);
+        RhinoBridge session = null;
+        try {
+            TranspileResult compat = ScriptCompat.prepare(ScriptCompat.Lang.PYTHON, readSource(pkg.entryFile()), pkg.name());
+            logCompat(pkg.name(), compat);
+            if (!compat.changed) {
+                String msg = compat.warnings().isEmpty() ? "Python 转译失败" : compat.warnings().get(0);
+                plugin.getLogger().severe("[" + pkg.name() + "] " + msg);
+                return ScriptLoadResult.error(pkg.name(), msg);
+            }
+            session = new RhinoBridge();
+            bindCommon(session, api, pkg);
+            session.eval(ScriptCompat.pythonPrelude());
+            session.prepareSource(compat.code, pkg.entryFile().getName() + " (transpiled)");
+            final RhinoBridge ready = session;
+            activate(pkg, ready, api, ready::runPrepared);
+            plugin.getLogger().info("Loaded addon: " + pkg.name() + " (Python → JavaScript)");
+            return ScriptLoadResult.ok(pkg.name());
+        } catch (Throwable error) {
+            closeSession(session);
+            rollback(pkg.name(), api);
+            String msg = firstLine(String.valueOf(causeOf(error).getMessage() != null
+                    ? causeOf(error).getMessage() : error.toString()));
+            plugin.getLogger().severe("[" + pkg.name() + "] Python 扩展加载失败: " + msg);
+            return ScriptLoadResult.error(pkg.name(), msg);
+        }
+    }
+
     private ScriptLoadResult loadJavaScript(ScriptPackage pkg) {
         BirdScriptApi api=new BirdScriptApi(plugin,pkg.name(),addonStateFolder);
         try{
