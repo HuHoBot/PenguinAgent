@@ -1,6 +1,6 @@
 # 小型脚本扩展
 
-主包内置 Rhino JavaScript、LuaJ 和 Java 源码扩展接口。无需下载外部语言虚拟机；不再提供 Python 或大型完整运行时包。不会删除用户原有脚本或数据。
+主包内置 Rhino JavaScript、LuaJ 和 Java 源码扩展接口。无需下载外部语言虚拟机；不再随包提供 Python 运行时，但旧版 `main.py` 会由兼容层转译成 JavaScript 继续运行（见「旧扩展兼容」）。不会删除用户原有脚本或数据。
 
 ## 目录与命令
 
@@ -23,6 +23,51 @@ Bird.runTaskLater(function() { Bird.log('deferred callback'); }, 20);
 ```
 
 JavaScript 使用 ES6 模式。它不是 Node.js，不提供 npm、浏览器 DOM 或全部新 ECMAScript 功能。JSON、数组/对象、Java 互操作和延后函数回调可直接使用。
+
+## 旧扩展兼容（Python / 新语法 JavaScript）
+
+1.24 起主包不再内置 Python 引擎，JavaScript 也从 GraalJS 换成了内置 Rhino。为了让旧扩展继续能用，
+`agent.spigot.scripting.compat` 提供了一层转译/降级，加载时自动生效，不需要额外开关。
+
+| 语言 | 结论 | 兼容层做什么 |
+|------|------|--------------|
+| JavaScript | ✅ 可降级 | Rhino 1.9.1 已支持箭头函数、模板字符串、let/const、解构、展开、可选链、`??`、for-of、生成器、Promise；只缺 **class** 和 **async/await**，这两样会被改写成原型赋值和生成器 + Promise 驱动 |
+| Lua | ⚠️ 无需转译 | Lua 扩展一直跑在 LuaJ 3.0.1（Lua 5.2），旧脚本本来就能直接加载；兼容层只去掉 shebang、`<const>`/`<close>` 标注，并补 `table.move` / `math.type` / `utf8` 兜底 |
+| Python | ⚠️ 子集转译 | 没有 Python 引擎，所以把 Python 子集编译成 JavaScript，在 Rhino 上运行，并带一份 Python 语义垫片 |
+
+### Python 转译范围
+
+支持：
+
+- 语句：`def`（含默认参数、`*args`）、`class`（单继承、`__init__`、实例方法）、`if/elif/else`、
+  `for`、`while`、`try/except/else/finally`、`return`、`break`、`continue`、`pass`、`raise`、
+  `assert`、`yield`、`global`、`del`、赋值与元组解包
+- 表达式：算术（含 `//`、`**`）、比较链、`and/or/not`、`in`/`is`、条件表达式、`lambda`、
+  列表/元组/字典/集合、推导式、切片、f-string、`%` 格式化
+- 内置函数：`len range str repr int float bool list tuple dict set print enumerate zip sorted sum
+  min max abs round isinstance type format`，以及 `Exception ValueError TypeError KeyError
+  RuntimeError IndexError`
+- 常用方法：字符串 `upper lower strip split join replace startswith endswith format ...`、
+  列表 `append extend insert remove pop index count sort reverse`、字典 `get keys values items
+  update pop setdefault`
+- Java 互操作：`Bird.xxx()`、`event.getPlayer()`、`player.getName()` 原样保留，回调函数会被
+  自动适配成 Java 接口
+
+不支持（会给出带行号的错误，而不是猜着执行）：`import`（没有标准库，只警告并跳过）、
+`with`、装饰器、多继承、`**kwargs`、星号解包、`async` 语法。
+
+### 会看到什么日志
+
+加载时按扩展名打印一行说明，例如：
+
+```text
+[my-addon] 已从 Python 转译为 JavaScript（my-addon）
+[my-addon] 第 1 行：已忽略 import（内置运行时没有 Python 标准库）
+[old-js] 已把 2 处 class、1 处 async 函数降级到 Rhino
+```
+
+转译失败（例如用了 `with`）时扩展不会执行，日志里直接给出第一条原因和行号；
+修好脚本或换回 `main.js` 即可，原有脚本和数据不会被删除。
 
 ## 调度与状态
 
@@ -118,4 +163,4 @@ public final class Main implements AddonProgram {
 }
 ```
 
-Bird 登记的命令/任务随卸载清理；绕开 Bird 创建的资源不在清理范围内。扩展有插件级宿主权限，不是给陌生用户运行任意代码的沙箱。主包不再提供 Python 或大型完整运行时；不会因此删除旧数据。
+Bird 登记的命令/任务随卸载清理；绕开 Bird 创建的资源不在清理范围内。扩展有插件级宿主权限，不是给陌生用户运行任意代码的沙箱。主包不再随包提供 Python 或大型完整运行时；`main.py` 走转译通道，不会因此删除旧数据。
