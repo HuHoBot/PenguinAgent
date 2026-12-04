@@ -37,12 +37,18 @@ object MenuManager {
         val allTargets: Boolean
     )
 
+    /** 自动同步与手动重建都会改写平台上的面板，必须串行，否则会互相撞出 30019 或删错面板。 */
+    private val panelLock = Any()
+
+    /** [rebuildGroupPanel] 的结果，[message] 直接给 WebUI 显示。 */
+    data class RebuildResult(val ok: Boolean, val message: String)
+
     fun syncGroupPanels(
         starter: Starter,
         groupOpenIds: List<String>,
         allBuiltInCommands: Collection<RegisteredCommand>,
         customCommands: Collection<RegisteredCommand> = emptyList()
-    ) {
+    ): Unit = synchronized(panelLock) {
         val plugin = BotShared.getPlugin() ?: return
         val groups = groupOpenIds.map(String::trim).filter(String::isNotEmpty).distinct()
         if (groups.isEmpty()) {
@@ -51,15 +57,11 @@ object MenuManager {
         }
 
         try {
-            val start0 = starter.APPLICATION.INSTANCE.contextManager.getContextEntity(Start0::class.java)
-            val token = start0.accessToken
-            if (token == null) {
+            val authHeader = authHeader(starter) ?: run {
                 plugin.log_warning("面板同步跳过: accessToken 为空")
                 return
             }
-            val authHeader = "QQBot $token"
 
-            // 按群的有效配置分组：相同配置共享一个面板，避免不必要的面板数量
             val allMode = groups.all { !agent.state.GroupCommandConfigStore.hasOverrides(it) }
             if (allMode) {
                 plugin.log_info(
@@ -67,32 +69,7 @@ object MenuManager {
                         "未写进配置的群也会显示默认面板"
                 )
             }
-            val profiles = linkedMapOf<String, PanelProfile>()
-            for (groupId in groups) {
-                var items = buildItemsForGroup(plugin, groupId, allBuiltInCommands, customCommands)
-                if (items.isEmpty()) {
-                    // 群覆盖把面板清空（所有命令 pushMenu=false）时，绝不让该群变成
-                    // 「@机器人不弹面板」：回退到默认（全局）面板配置。
-                    val fallback = buildItems(
-                        allBuiltInCommands.filter { plugin.getCommandList()[it.command] != false }
-                            .filter { plugin.getCommandMenuList()[it.command] != false },
-                        customCommands,
-                        plugin.getCommandMenuPriorities(),
-                        plugin.showAdminCommandsInMenu()
-                    )
-                    if (fallback.isNotEmpty()) {
-                        plugin.log_warning("群 $groupId 的自定义面板配置为空，已回退默认面板")
-                        items = fallback
-                    }
-                }
-                if (items.isEmpty()) continue
-                val limited = if (items.size > MAX_ITEMS) items.take(MAX_ITEMS) else items
-                val signature = panelSignature(limited, plugin.showAdminCommandsInMenu(groupId))
-                val profile = profiles.getOrPut(signature) {
-                    PanelProfile(signature, "$PANEL_REMARK #$signature", limited, mutableListOf(), allMode)
-                }
-                profile.groups += groupId
-            }
+            val profiles = buildProfiles(plugin, groups, allBuiltInCommands, customCommands)
 
             if (profiles.isEmpty()) {
                 // 防御：绝不因为"这次算不出面板条目"而清理旧面板——
@@ -183,6 +160,100 @@ object MenuManager {
         } catch (error: Exception) {
             plugin.log_error("指令面板同步失败: ${error.message}（现有面板已保留，不会导致面板消失）")
         }
+    }
+
+    /**
+     * 删掉某个群所用的受管面板并按当前配置重建（WebUI「重新同步本群面板」）。
+     *
+     * QQ 那边的面板偶尔会“卡住”：查询接口说面板存在、关联群也在、内容也收下了，
+     * 群里 @机器人 却整块不显示，原地更新救不回来，只有删掉重建才恢复。自动同步仍走原地更新，
+     * 这里只在管理员手动触发时执行。
+     *
+     * 面板按配置签名在多个群之间共用（全局模式下是覆盖所有群的 target_type=all 面板），
+     * 删建的是这个群所在的那一个面板，共用它的群会一并短暂消失再恢复。
+     */
+    fun rebuildGroupPanel(
+        starter: Starter,
+        groupOpenId: String,
+        groupOpenIds: List<String>,
+        allBuiltInCommands: Collection<RegisteredCommand>,
+        customCommands: Collection<RegisteredCommand> = emptyList()
+    ): RebuildResult = synchronized(panelLock) {
+        val plugin = BotShared.getPlugin() ?: return RebuildResult(false, "插件尚未初始化")
+        val groups = groupOpenIds.map(String::trim).filter(String::isNotEmpty).distinct()
+        if (groupOpenId !in groups) return RebuildResult(false, "这个群不在 bot.groups 中，无法同步面板")
+        val authHeader = authHeader(starter) ?: return RebuildResult(false, "QQ 机器人尚未鉴权，连上后再试")
+        val profile = buildProfiles(plugin, groups, allBuiltInCommands, customCommands).values
+            .firstOrNull { groupOpenId in it.groups }
+            ?: return RebuildResult(false, "这个群没有可显示在面板上的指令，没有面板可同步")
+
+        try {
+            val old = listPanels(authHeader, "group").filter { it.remark == profile.remark }
+            old.forEach {
+                deletePanel(authHeader, it.id)
+                Thread.sleep(700)
+            }
+            val panelId = createPanelForGroups(
+                authHeader, profile.remark, profile.items, profile.groups, profile.allTargets
+            ) ?: return RebuildResult(false, "QQ 平台没有返回新面板 ID，请稍后再试").also {
+                plugin.log_warning("重建指令面板失败（群 $groupOpenId）：未获取到 panel_id")
+            }
+            val scope = when {
+                profile.allTargets -> "全局面板，所有群共用"
+                profile.groups.size > 1 -> "与另外 ${profile.groups.size - 1} 个群共用"
+                else -> "本群独用"
+            }
+            plugin.log_info(
+                "指令面板已删掉重建（群 $groupOpenId，删旧 ${old.size} 个，新 panel_id=$panelId，" +
+                    "commands=${profile.items.size}，$scope）"
+            )
+            return RebuildResult(true, "面板已重新建好（${profile.items.size} 项，$scope）；在群里退出聊天再进入就能看到")
+        } catch (error: Exception) {
+            plugin.log_error("重建指令面板失败（群 $groupOpenId）: ${error.message}")
+            return RebuildResult(false, "QQ 平台没有接受：${error.message}")
+        }
+    }
+
+    private fun authHeader(starter: Starter): String? {
+        val start0 = starter.APPLICATION.INSTANCE.contextManager.getContextEntity(Start0::class.java)
+        return start0.accessToken?.let { "QQBot $it" }
+    }
+
+    /** 按群的有效配置分组：相同配置共享一个面板，避免不必要的面板数量。 */
+    private fun buildProfiles(
+        plugin: agent.HuHoBot,
+        groups: List<String>,
+        allBuiltInCommands: Collection<RegisteredCommand>,
+        customCommands: Collection<RegisteredCommand>
+    ): Map<String, PanelProfile> {
+        val allMode = groups.all { !agent.state.GroupCommandConfigStore.hasOverrides(it) }
+        val profiles = linkedMapOf<String, PanelProfile>()
+        for (groupId in groups) {
+            var items = buildItemsForGroup(plugin, groupId, allBuiltInCommands, customCommands)
+            if (items.isEmpty()) {
+                // 群覆盖把面板清空（所有命令 pushMenu=false）时，绝不让该群变成
+                // 「@机器人不弹面板」：回退到默认（全局）面板配置。
+                val fallback = buildItems(
+                    allBuiltInCommands.filter { plugin.getCommandList()[it.command] != false }
+                        .filter { plugin.getCommandMenuList()[it.command] != false },
+                    customCommands,
+                    plugin.getCommandMenuPriorities(),
+                    plugin.showAdminCommandsInMenu()
+                )
+                if (fallback.isNotEmpty()) {
+                    plugin.log_warning("群 $groupId 的自定义面板配置为空，已回退默认面板")
+                    items = fallback
+                }
+            }
+            if (items.isEmpty()) continue
+            val limited = if (items.size > MAX_ITEMS) items.take(MAX_ITEMS) else items
+            val signature = panelSignature(limited, plugin.showAdminCommandsInMenu(groupId))
+            val profile = profiles.getOrPut(signature) {
+                PanelProfile(signature, "$PANEL_REMARK #$signature", limited, mutableListOf(), allMode)
+            }
+            profile.groups += groupId
+        }
+        return profiles
     }
 
     private fun isManagedRemark(remark: String): Boolean =

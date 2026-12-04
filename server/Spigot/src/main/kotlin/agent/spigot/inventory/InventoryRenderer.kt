@@ -122,6 +122,19 @@ object InventoryRenderer {
         "lily_pad" to 0x71C35C
     )
 
+    /**
+     * generated-icons 里仍是灰度的平面物品图标（键为物品名）。树叶、草方块等方块模型图标
+     * 烘焙时已经染好色，不能再染一次，所以不复用 [textureTints]。
+     */
+    private val generatedIconTints: Map<String, Int> = mapOf(
+        "short_grass" to 0x91BD59,
+        "fern" to 0x91BD59,
+        "tall_grass" to 0x91BD59,
+        "large_fern" to 0x91BD59,
+        "vine" to 0x77AB2F,
+        "lily_pad" to 0x71C35C
+    )
+
     /** 初始化默认壁纸或用户壁纸，并预先合成所有强制遮罩。 */
     fun init(
         dataFolder: File,
@@ -142,6 +155,7 @@ object InventoryRenderer {
         }
         textureCache.clear()
         playerHeadCache.clear()
+        ItemVariantIcons.clearCache()
         fallbackTexture = loadResource("$RESOURCE_ROOT/fallback/unknown.png")
 
         val normalizedFit = fit.trim().lowercase().takeIf { it == "cover" || it == "stretch" }
@@ -412,6 +426,8 @@ object InventoryRenderer {
 
     private fun getTexture(item: ItemStack): BufferedImage? {
         dynamicPlayerHead(item)?.let { return it }
+        // 旗帜图案、单附魔附魔书按物品组件取图，不能走下面按材质的缓存。
+        ItemVariantIcons.resolve(item)?.let { return it }
         if (item.type == Material.LEATHER_HELMET || item.type == Material.LEATHER_CHESTPLATE ||
             item.type == Material.LEATHER_LEGGINGS || item.type == Material.LEATHER_BOOTS
         ) {
@@ -445,6 +461,11 @@ object InventoryRenderer {
         val name = material.key.key
         loadResource("$RESOURCE_ROOT/special-variants/minecraft/$name.png")?.let { return applyTint(name, it) }
         loadResource("$RESOURCE_ROOT/overrides/items/minecraft/$name.png")?.let { return applyTint(name, it) }
+        // 26.3 预烘焙物品图标：按原版物品定义与方块模型渲染，覆盖台阶、楼梯、栅栏、按钮、
+        // 压力板、地毯、墙等原有贴图缺失的物品；方块模型已带群系色，只有少数平面图标需要补染色。
+        loadResource("$RESOURCE_ROOT/generated-icons/minecraft/$name.png")?.let {
+            return generatedIconTints[name]?.let { rgb -> tint(it, rgb) } ?: it
+        }
 
         val direct = applyTint(name, loadResource("$RESOURCE_ROOT/assets/minecraft/$name.png"))
         if (material.isBlock && material.isSolid) {
@@ -467,6 +488,10 @@ object InventoryRenderer {
     private fun applyTint(name: String, image: BufferedImage?): BufferedImage? {
         val rgb = textureTints[name] ?: return image
         if (image == null) return null
+        return tint(image, rgb)
+    }
+
+    private fun tint(image: BufferedImage, rgb: Int): BufferedImage {
         val tintR = (rgb shr 16) and 0xFF
         val tintG = (rgb shr 8) and 0xFF
         val tintB = rgb and 0xFF

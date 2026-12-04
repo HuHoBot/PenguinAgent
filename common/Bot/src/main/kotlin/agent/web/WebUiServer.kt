@@ -110,6 +110,7 @@ object WebUiServer {
                 path == "/api/config" && method == "GET" -> handleGetConfig(exchange)
                 path == "/api/config" && method == "POST" -> handleSaveConfig(exchange)
                 path == "/api/group-config/reset" && method == "POST" -> handleResetGroupConfig(exchange)
+                path == "/api/group-panel/rebuild" && method == "POST" -> handleRebuildGroupPanel(exchange)
                 path == "/api/status" && method == "GET" -> handleStatus(exchange)
                 path == "/api/qr/status" && method == "GET" -> handleQrStatus(exchange)
                 path == "/api/qr/start" && method == "POST" -> handleQrStart(exchange)
@@ -242,6 +243,17 @@ object WebUiServer {
         val ok = BotShared.getPlugin().resetWebUiGroupConfig(group)
         if (ok) respond(exchange, 200, """{"ok":true}""")
         else respond(exchange, 500, """{"error":"重置群配置失败"}""")
+    }
+
+    /** 删掉并重建某个群的 QQ 指令面板；面板在 QQ 端“卡住”不显示时由管理员手动触发。 */
+    private fun handleRebuildGroupPanel(exchange: HttpExchange) {
+        if (!authorize(exchange)) return
+        val body = parseBody(exchange) ?: return respond(exchange, 400, """{"error":"bad request"}""")
+        val group = body.getString("group")?.trim().orEmpty()
+        if (group.isEmpty()) return respond(exchange, 400, """{"error":"group required"}""")
+        val result = QClient.rebuildGroupPanel(group)
+        if (result.ok) respond(exchange, 200, JSON.toJSONString(mapOf("ok" to true, "message" to result.message)))
+        else respond(exchange, 409, JSON.toJSONString(mapOf("error" to result.message)))
     }
 
     private fun handleStatus(exchange: HttpExchange) {
