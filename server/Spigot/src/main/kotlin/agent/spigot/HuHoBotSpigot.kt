@@ -1290,6 +1290,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun isDailyReportEnabled(): Boolean = configManager.dailyReportEnabled()
     override fun getDailyReportTime(): String = configManager.dailyReportTime()
 
+    override fun getPlayerInfoCardImage(playerName: String): ByteArray? =
+        runCatching { agent.spigot.inventory.PlayerInfoCardRenderer.render(activityStore, playerName) }.getOrNull()
+
     override fun getBindingCardImage(qqUserId: String): ByteArray? {
         if (!configManager.bindingCardEnabled()) return null
         val bound = agent.state.CommandRepositories.bindings.getBinding(qqUserId) ?: return null

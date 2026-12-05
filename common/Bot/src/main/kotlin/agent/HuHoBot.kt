@@ -393,6 +393,9 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
     /** 「我的绑定」个人卡片图；未启用或无绑定返回 null。 */
     fun getBindingCardImage(qqUserId: String): ByteArray? = null
 
+    /** 「玩家信息」大卡片图（战斗/在线时长/盔甲渲染）；平台未实现或无记录返回 null。 */
+    fun getPlayerInfoCardImage(playerName: String): ByteArray? = null
+
     /** 获取指定在线玩家的背包 PNG 图片字节数组；玩家离线或渲染失败返回 null。 */
     fun getPlayerInventoryImage(playerName: String): ByteArray? = null
 

@@ -20,6 +20,8 @@ import kotlin.concurrent.withLock
  * - installAt 记录插件首次启用统计的时间，用于“自安装以来”口径。
  */
 class ActivityStore(private val file: File) {
+    data class RecentEvent(val ts:Long, val kind:String, val detail:String)
+
     data class Snapshot(
         val signedDays:Set<LocalDate>,
         val totalDays:Int,
@@ -31,7 +33,11 @@ class ActivityStore(private val file: File) {
         val expProgress:Double,
         val title:String,
         val suffix:String,
-        val installAt:Long
+        val installAt:Long,
+        val playtimeTotalSec:Long = 0,
+        val playtimeTodaySec:Long = 0,
+        val playtimeWeekSec:Long = 0,
+        val recentEvents:List<RecentEvent> = emptyList()
     )
 
     private val lock=ReentrantLock()
@@ -54,6 +60,9 @@ class ActivityStore(private val file: File) {
                 st.execute("CREATE TABLE IF NOT EXISTS player_days(uuid TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY(uuid,day))")
                 st.execute("CREATE TABLE IF NOT EXISTS player_stats(uuid TEXT PRIMARY KEY, name TEXT DEFAULT '', kills INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0, exp_level INTEGER NOT NULL DEFAULT 0, exp_progress REAL NOT NULL DEFAULT 0, title TEXT DEFAULT '', suffix TEXT DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)")
                 st.execute("CREATE TABLE IF NOT EXISTS activity_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+                st.execute("CREATE TABLE IF NOT EXISTS player_playtime(uuid TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uuid,day))")
+                st.execute("CREATE TABLE IF NOT EXISTS kill_events(id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')")
+                st.execute("CREATE INDEX IF NOT EXISTS idx_kill_events_uuid ON kill_events(uuid, id DESC)")
                 st.execute("INSERT OR IGNORE INTO activity_meta(k,v) VALUES('install_at', '"+System.currentTimeMillis()+"')")
             }
             installAt=conn.createStatement().use{st->
@@ -114,7 +123,116 @@ class ActivityStore(private val file: File) {
             val total=days.size
             val monthDays=days.count{YearMonth.from(it)==month}
             val today=LocalDate.now()
-            Snapshot(days,total,monthDays,CalendarGrid.streak(days,today),kills,deaths,expLevel,expProgress,title,suffix,installAt)
+            val pt=playtimeSnapshot(uuid)
+            val events=recentEvents(uuid,6)
+            Snapshot(days,total,monthDays,CalendarGrid.streak(days,today),kills,deaths,expLevel,expProgress,title,suffix,installAt,pt.first,pt.second,pt.third,events)
         }}catch(_:Throwable){null}
     }
+    /* ── 玩家信息卡片扩展：在线时长 / 击杀事件历史 / 名称反查 ── */
+
+    /** 在线会话开始时间（内存，崩溃丢失上限=心跳间隔）。 */
+    private val sessionStarts = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun sessionBegin(uuid: String) { sessionStarts[uuid] = System.currentTimeMillis() }
+
+    /** 会话结束：结算本次在线秒数到当日累计。 */
+    fun sessionEnd(uuid: String) {
+        val start = sessionStarts.remove(uuid) ?: return
+        flushPlaytime(uuid, (System.currentTimeMillis() - start) / 1000)
+    }
+
+    /** 在线心跳：周期结算（防崩溃丢时长）。 */
+    fun sessionHeartbeat(uuid: String) {
+        val start = sessionStarts[uuid] ?: return
+        val now = System.currentTimeMillis()
+        val elapsed = (now - start) / 1000
+        if (elapsed >= 60) {
+            sessionStarts[uuid] = now
+            flushPlaytime(uuid, elapsed)
+        }
+    }
+
+    internal fun flushPlaytime(uuid: String, seconds: Long) {
+        if (seconds <= 0) return
+        val day = java.time.LocalDate.now().toString()
+        async { c ->
+            c.prepareStatement("INSERT INTO player_playtime(uuid,day,seconds) VALUES(?,?,?) ON CONFLICT(uuid,day) DO UPDATE SET seconds=seconds+?").use { st ->
+                st.setString(1, uuid); st.setString(2, day); st.setLong(3, seconds); st.setLong(4, seconds)
+                st.executeUpdate()
+            }
+        }
+    }
+
+    /** 记录一次击杀事件（含被击杀者描述）。 */
+    fun recordKillEvent(killerUuid: String, detail: String) {
+        recordEvent(killerUuid, "kill", detail)
+    }
+
+    /** 记录一次死亡事件（含死亡原因）。 */
+    fun recordDeathEvent(victimUuid: String, detail: String) {
+        recordEvent(victimUuid, "death", detail)
+    }
+
+    private fun recordEvent(uuid: String, kind: String, detail: String) {
+        async { c ->
+            c.prepareStatement("INSERT INTO kill_events(uuid,ts,kind,detail) VALUES(?,?,?,?)").use { st ->
+                st.setString(1, uuid); st.setLong(2, System.currentTimeMillis())
+                st.setString(3, kind); st.setString(4, detail.take(160))
+                st.executeUpdate()
+            }
+            // 每人只保留最近 50 条
+            c.prepareStatement("DELETE FROM kill_events WHERE uuid=? AND id NOT IN (SELECT id FROM kill_events WHERE uuid=? ORDER BY id DESC LIMIT 50)").use { st ->
+                st.setString(1, uuid); st.setString(2, uuid); st.executeUpdate()
+            }
+        }
+    }
+
+    /** 按玩家名反查 uuid（player_stats 中的最近名称）。 */
+    fun findUuidByName(name: String): String? {
+        val c = conn() ?: return null
+        return try { lock.withLock {
+            c.prepareStatement("SELECT uuid FROM player_stats WHERE name=? ORDER BY updated_at DESC LIMIT 1").use { st ->
+                st.setString(1, name); st.executeQuery().use { rs ->
+                    if (rs.next()) rs.getString(1) else null
+                }
+            }
+        }} catch(_:Throwable){ null }
+    }
+
+    /** 在线时长聚合：累计 / 今日 / 本周（周一起算），单位秒。 */
+    fun playtimeSnapshot(uuid: String): Triple<Long, Long, Long> {
+        val c = conn() ?: return Triple(0, 0, 0)
+        return try { lock.withLock {
+            val today = java.time.LocalDate.now()
+            val weekStart = today.with(java.time.DayOfWeek.MONDAY).toString()
+            var total = 0L; var todaySec = 0L; var week = 0L
+            c.prepareStatement("SELECT day,seconds FROM player_playtime WHERE uuid=?").use { st ->
+                st.setString(1, uuid); st.executeQuery().use { rs ->
+                    while (rs.next()) {
+                        val d = runCatching { java.time.LocalDate.parse(rs.getString(1)) }.getOrNull() ?: continue
+                        val sec = rs.getLong(2)
+                        total += sec
+                        if (d == today) todaySec += sec
+                        if (!d.isBefore(java.time.LocalDate.parse(weekStart))) week += sec
+                    }
+                }
+            }
+            Triple(total, todaySec, week)
+        }} catch(_:Throwable){ Triple(0, 0, 0) }
+    }
+
+    /** 最近击杀/死亡事件（时间正序返回最近 limit 条）。 */
+    fun recentEvents(uuid: String, limit: Int = 6): List<RecentEvent> {
+        val c = conn() ?: return emptyList()
+        return try { lock.withLock {
+            val out = mutableListOf<RecentEvent>()
+            c.prepareStatement("SELECT ts,kind,detail FROM kill_events WHERE uuid=? ORDER BY id DESC LIMIT ?").use { st ->
+                st.setString(1, uuid); st.setInt(2, limit); st.executeQuery().use { rs ->
+                    while (rs.next()) out.add(RecentEvent(rs.getLong(1), rs.getString(2) ?: "", rs.getString(3) ?: ""))
+                }
+            }
+            out
+        }} catch(_:Throwable){ emptyList() }
+    }
+
 }

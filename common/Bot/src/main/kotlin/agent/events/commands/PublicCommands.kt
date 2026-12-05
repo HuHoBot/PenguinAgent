@@ -174,6 +174,21 @@ class PublicCommands : CommandSupport() {
         if (png == null) { reply(plugin, event, "你还没有绑定角色，先发「绑定 <游戏ID>」完成绑定。"); return }
         replyWithImgBytes(plugin, event, "我的绑定", png)
     }
+    @Commands(command = "玩家信息", describe = "查看指定玩家的战斗与在线统计卡片，用法：玩家信息 <玩家名>")
+    fun playerInfo(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
+        val name = params.trim()
+        if (name.isEmpty() || name.contains(' ')) {
+            reply(plugin, event, "用法：玩家信息 <我的世界玩家名>")
+            return
+        }
+        val png = plugin.getPlayerInfoCardImage(name)
+        if (png == null) {
+            reply(plugin, event, "未找到玩家 $name 的记录（该玩家需至少进服一次，且服务器已开启统计）。")
+            return
+        }
+        replyWithImgBytes(plugin, event, "玩家信息 · $name", png)
+    }
+
     @Commands(command = "帮助", describe = "查看所有命令帮助（点按钮自动填入命令）")
     fun help(plugin: HuHoBot, event: GroupMessageEvent, params: String) {
         val requestedPage = params.trim().toIntOrNull()?.coerceAtLeast(1) ?: 1
