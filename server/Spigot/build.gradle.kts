@@ -85,7 +85,14 @@ tasks {
         dependsOn(shadowJar)
     }
 
+    val leanBuild = project.hasProperty("lean")
     shadowJar {
+        // -Plean：精简版——排除字体/贴图/立绘（运行时从仓库 runtime-assets 下载）
+        if (leanBuild) {
+            exclude("fonts/**")
+            exclude("online/**")
+            exclude("inventory/**")
+        }
         isPreserveFileTimestamps = false
         isReproducibleFileOrder = true
         doLast {

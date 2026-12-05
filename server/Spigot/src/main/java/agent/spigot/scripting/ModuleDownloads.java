@@ -53,12 +53,67 @@ public final class ModuleDownloads {
     }
     public static void downloadVerified(List<String> sources,File file,String sha,long max)throws Exception{
         workerOnly();if(!sha.matches("(?i)[0-9a-f]{64}"))throw new IllegalArgumentException("Invalid checksum");
-        long token=epoch.get();Exception last=new IOException("所有下载源均失败");
-        for(String source:sources)for(String route:FetchRoutes.INSTANCE.candidates(source)){
+        long token=epoch.get();
+        // 展开全部 (源 × 镜像) 候选，并发 HEAD 测延迟后按最快优先逐个下载
+        List<String> candidates=new java.util.ArrayList<>();
+        for(String source:sources)for(String route:FetchRoutes.INSTANCE.candidates(source))candidates.add(route);
+        if(candidates.isEmpty())throw new IOException("无可用下载源");
+        List<String> ordered=rankByLatency(candidates,token);
+        Exception last=new IOException("所有下载源均失败");
+        for(String route:ordered){
             if(stopped||token!=epoch.get())throw new InterruptedIOException("插件正在停止");
             try{download(route,file,sha,Math.min(max,256L*1024*1024),token);return;}catch(Exception error){last=error;}
         }
         throw last;
+    }
+
+    /**
+     * 并发测速：对候选地址发起小范围 HEAD/Range 请求，按响应延迟升序排序。
+     * 主站（非镜像）始终保留在首位作为基准；测速失败者排最后。总预算 2.5 秒。
+     */
+    private static List<String> rankByLatency(List<String> candidates,long token){
+        record Score(String url,Long latency){}
+        List<Score> scored=new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(candidates.size());
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(Math.min(6,candidates.size()),r->{Thread t=new Thread(r,"Agent-MirrorPing");t.setDaemon(true);return t;});
+        long deadline=System.nanoTime()+java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(2500);
+        for(String url:candidates){
+            final String u=url;
+            pool.execute(()->{
+                try{
+                    long remain=deadline-System.nanoTime();
+                    if(remain<=0){scored.add(new Score(u,Long.MAX_VALUE));return;}
+                    if(!latch.await(remain,java.util.concurrent.TimeUnit.NANOSECONDS))return;
+                    long t0=System.nanoTime();
+                    HttpURLConnection c=(HttpURLConnection)new URL(u).openConnection();active.add(c);
+                    c.setRequestMethod("HEAD");c.setConnectTimeout(1500);c.setReadTimeout(1500);c.setInstanceFollowRedirects(false);
+                    int status=c.getResponseCode();
+                    active.remove(c);c.disconnect();
+                    if(status>=200&&status<400)scored.add(new Score(u,System.nanoTime()-t0));
+                    else scored.add(new Score(u,Long.MAX_VALUE));
+                }catch(Throwable t){scored.add(new Score(u,Long.MAX_VALUE));}
+                finally{latch.countDown();}
+            });
+        }
+        try{latch.await(3,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        pool.shutdownNow();
+        List<String> out=new java.util.ArrayList<>();
+        // 主站候选（非镜像前缀）保持原优先级排最前
+        for(String u:candidates)if(!isMirror(u)&&!out.contains(u))out.add(u);
+        scored.stream().filter(s->s.latency()<Long.MAX_VALUE).sorted(java.util.Comparator.comparingLong(Score::latency))
+            .map(Score::url).filter(u->!out.contains(u)).forEach(out::add);
+        for(String u:candidates)if(!out.contains(u))out.add(u);
+        return out;
+    }
+
+    private static boolean isMirror(String url){
+        return url.startsWith("https://gh-proxy.org")||url.startsWith("https://v4.gh-proxy.org")
+            ||url.startsWith("https://gh-proxy.com")||url.startsWith("https://ghfast.top")
+            ||url.startsWith("https://cdn.jsdelivr.net");
+    }
+
+    private static boolean Latch(java.util.concurrent.CountDownLatch latch,long nanos)throws InterruptedException{
+        return latch.await(nanos,java.util.concurrent.TimeUnit.NANOSECONDS);
     }
     private static void download(String address,File file,String sha,long max,long token)throws Exception {
         URL current=new URL(address);long deadline=System.nanoTime()+TimeUnit.MINUTES.toNanos(8);
