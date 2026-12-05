@@ -1,0 +1,4 @@
+# Never send locally imported artifacts or compiled binaries to the builder.
+/data/
+/blob-node
+.git/

@@ -10,6 +10,9 @@ on:
       - 'deps/qqpd-bot-java'
       - 'deps/qqpd-bot-java/**'
       - 'server/**'
+      - 'dist/**'
+      - 'docs/**'
+      - 'settings.gradle.kts'
       - 'build.gradle.kts'
     tags:
       - 'v*' # 匹配 v 开头的标签
@@ -21,6 +24,9 @@ on:
       - 'deps/qqpd-bot-java'
       - 'deps/qqpd-bot-java/**'
       - 'server/**'
+      - 'dist/**'
+      - 'docs/**'
+      - 'settings.gradle.kts'
       - 'build.gradle.kts'
 
 env:
@@ -71,7 +77,6 @@ jobs:
           WS_SERVER_URL: ${{ secrets.WS_SERVER_URL }}
         run: |
           ./gradlew build \
-            -x test \
             -Dorg.gradle.daemon=false
 
       - name: Upload Artifact
@@ -82,9 +87,37 @@ jobs:
             build/gather-jar/HuHoBot-*.jar
           retention-days: 1  # 仅保留1天临时文件
 
+  discovery:
+    name: Verify Cloudflare discovery registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Worker and Pages security tests
+        working-directory: dist/discovery-worker
+        run: npm test && npm run check
+
+  blob-node:
+    name: Verify contributor blob node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: dist/blob-node/go.mod
+          cache: false
+      - name: Go race tests, vet, and static Linux build
+        working-directory: dist/blob-node
+        run: |
+          go test -race ./...
+          go vet ./...
+          CGO_ENABLED=0 go build -o /tmp/penguinagent-blob-node .
+
   release:
     name: Create Release
-    needs: build
+    needs: [build, discovery, blob-node]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     # 新增权限配置

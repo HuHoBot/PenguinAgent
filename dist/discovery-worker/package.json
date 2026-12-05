@@ -1,0 +1,11 @@
+{
+  "name": "penguin-discovery-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/worker.js && node --check 'functions/[[path]].js'"
+  }
+}
