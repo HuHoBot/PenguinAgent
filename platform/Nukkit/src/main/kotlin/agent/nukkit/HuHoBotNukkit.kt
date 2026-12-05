@@ -52,6 +52,10 @@ class HuHoBotNukkit : PluginBase(), HuHoBot, Listener {
         // 公共运行时：配置、Markdown 模板、WebUI、远程管理、QQ 客户端、OTA 检查
         try {
             initializeRuntime()
+        // ── 全端通用功能：聊天记录 / 每日群报 / 在线历史 ──
+        agent.chatlog.ChatLogStore.configure(configManager.chatlogKeep())
+        agent.monitor.DailyReportTask.start(this)
+        agent.monitor.OnlineHistoryStore.configure(configManager.dataDirectory().parentFile ?: java.io.File("."))
         } catch (t: Throwable) {
             log_error("公共运行时启动失败，完整堆栈如下：")
             t.printStackTrace()
@@ -64,6 +68,8 @@ class HuHoBotNukkit : PluginBase(), HuHoBot, Listener {
 
     override fun onDisable() {
         stopBridgeServer()
+        agent.monitor.DailyReportTask.stop()
+        agent.monitor.OnlineHistoryStore.closeAsync()
         shutdownRuntime()
     }
 

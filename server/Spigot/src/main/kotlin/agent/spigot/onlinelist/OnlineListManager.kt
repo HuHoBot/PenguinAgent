@@ -1,5 +1,7 @@
 package agent.spigot.onlinelist
 
+import agent.monitor.OnlineHistoryStore
+
 import agent.onlinelist.OnlineListHandler
 import agent.onlinelist.OnlineListImageReply
 import agent.spigot.HuHoBotSpigot

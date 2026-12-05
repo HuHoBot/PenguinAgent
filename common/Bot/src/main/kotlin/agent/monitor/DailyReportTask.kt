@@ -1,8 +1,8 @@
-package agent.spigot.monitor
+package agent.monitor
 
 import agent.QClient
-import agent.spigot.HuHoBotSpigot
-import agent.spigot.onlinelist.OnlineHistoryStore
+import agent.HuHoBot
+import agent.monitor.OnlineHistoryStore
 import agent.tools.Cancelable
 import java.time.LocalDate
 import java.time.LocalTime
@@ -17,21 +17,21 @@ object DailyReportTask {
 
     @Volatile private var task: Cancelable? = null
 
-    fun start(plugin: HuHoBotSpigot) {
+    fun start(plugin: HuHoBot) {
         stop()
         task = plugin.submitTimer(60_000L, 60_000L) { tick(plugin) }
     }
 
     fun stop() { task?.cancel(); task = null }
 
-    private fun tick(plugin: HuHoBotSpigot) {
+    private fun tick(plugin: HuHoBot) {
         try {
             if (!plugin.isDailyReportEnabled()) return
             val target = runCatching { LocalTime.parse(plugin.getDailyReportTime()) }.getOrNull() ?: return
             val now = LocalTime.now().withSecond(0)
             if (now.isBefore(target) || now.isAfter(target.plusMinutes(2))) return
             val today = LocalDate.now().toString()
-            val state = plugin.getDataDirectory().resolve(CONFIG_FILE)
+            val state = plugin.getDataDirectory()?.resolve(CONFIG_FILE) ?: return
             if (state.isFile && state.readText().trim() == today) return
             val text = buildReport(plugin, today) ?: return
             QClient.sendTextToGroups(text, "发送每日群报")
@@ -42,7 +42,7 @@ object DailyReportTask {
         }
     }
 
-    fun buildReport(plugin: HuHoBotSpigot, today: String): String? {
+    fun buildReport(plugin: HuHoBot, today: String): String? {
         val history = OnlineHistoryStore.recent(48)
             .filter { it.first >= System.currentTimeMillis() - 24 * 3600_000L }
         val peak = history.maxOfOrNull { it.second } ?: -1

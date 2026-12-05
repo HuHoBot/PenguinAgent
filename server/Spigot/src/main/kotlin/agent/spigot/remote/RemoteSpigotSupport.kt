@@ -58,7 +58,7 @@ object RemoteSpigotSupport {
         }
         "chat.read" -> {
             val filter=args.getString("player")?.trim()?.takeIf {it.isNotEmpty()}?.take(16)
-            val result=agent.spigot.chatlog.ChatLogStore.page(filter,1,(args.getIntValue("limit").takeIf {it>0}?:50).coerceAtMost(100),500)
+            val result=agent.chatlog.ChatLogStore.page(filter,1,(args.getIntValue("limit").takeIf {it>0}?:50).coerceAtMost(100),500)
             JSONObject().apply {put("entries",result.entries);put("total",result.totalEntries);put("source","bounded-memory-history")}
         }
         "public-chat.write" -> {

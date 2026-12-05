@@ -1,5 +1,8 @@
 package agent.spigot.monitor
 
+import agent.monitor.OnlineHistoryStore
+import agent.monitor.DailyReportTask
+import agent.chatlog.ChatLogStore
 import agent.QClient
 import agent.tools.Cancelable
 import agent.spigot.HuHoBotSpigot
@@ -30,7 +33,7 @@ class PerformanceWatcher(private val plugin: HuHoBotSpigot) {
     private fun tick() {
         runCatching {
             // 在线人数采样（供查在线图片的趋势图）
-            runCatching { agent.spigot.onlinelist.OnlineHistoryStore.record(plugin.server.onlinePlayers.size) }
+            runCatching { agent.monitor.OnlineHistoryStore.record(plugin.server.onlinePlayers.size) }
             if (!plugin.isPerformanceNotifyEnabled()) return
             val tps = readTps()
             val runtime = Runtime.getRuntime()

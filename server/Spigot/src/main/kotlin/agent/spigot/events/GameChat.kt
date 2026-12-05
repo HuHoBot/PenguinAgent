@@ -14,8 +14,8 @@ class GameChat : Listener {
         // Public chat history is captured before moderation so an operator sees what players
         // actually typed; the image command never invents or replays anything into the world.
         val meta = agent.spigot.onlinelist.NameMeta.read(event.player)
-        agent.spigot.chatlog.ChatLogStore.record(
-            agent.spigot.chatlog.ChatLogStore.Entry(
+        agent.chatlog.ChatLogStore.record(
+            agent.chatlog.ChatLogStore.Entry(
                 name = event.player.name,
                 display = (meta.prefix + event.player.name + meta.suffix).trim(),
                 message = event.message,

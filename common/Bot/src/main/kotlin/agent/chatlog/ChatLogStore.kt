@@ -1,4 +1,4 @@
-package agent.spigot.chatlog
+package agent.chatlog
 
 import java.util.ArrayDeque
 

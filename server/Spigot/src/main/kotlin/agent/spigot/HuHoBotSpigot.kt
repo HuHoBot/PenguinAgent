@@ -1,5 +1,8 @@
 package agent.spigot
 
+import agent.monitor.OnlineHistoryStore
+import agent.monitor.DailyReportTask
+import agent.chatlog.ChatLogStore
 import agent.HuHoBot
 import agent.QClient
 import agent.onlinelist.OnlineListBridge
@@ -149,11 +152,11 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         // 使用教程（首次启动生成 CONFIG.md）
         runCatching { agent.spigot.manager.ConfigGuide.ensure(runtimeDataFolder) }
         // 在线人数历史（查在线图片的趋势折线图）
-        agent.spigot.onlinelist.OnlineHistoryStore.configureAsync(runtimeDataFolder)
+        agent.monitor.OnlineHistoryStore.configureAsync(runtimeDataFolder)
         // 性能预警（TPS/内存持续异常与恢复时通报 QQ 群）
         performanceWatcher.start()
         // 每日群报（daily-report.enabled 时按设定时间推送）
-        agent.spigot.monitor.DailyReportTask.start(this)
+        agent.monitor.DailyReportTask.start(this)
         // 强制 OTA（应急漏洞修补；未配置清单地址时完全静默）
         otaUpdater.start()
         // 退群自动解绑（轮询群成员列表，需 QQ 白名单能力）
@@ -243,7 +246,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         runCatching { assetExecutor.shutdownNow() }
         runCatching { agent.spigot.manager.FontManager.shutdown() }
         runCatching { performanceWatcher.stop() }
-        runCatching { agent.spigot.monitor.DailyReportTask.stop() }
+        runCatching { agent.monitor.DailyReportTask.stop() }
         runCatching { otaUpdater.stop() }
         // 必须赶在 shutdownRuntime() 关掉 QQ 连接之前发送，否则关机通知发不出去。
         if (::serverNotifyManager.isInitialized) serverNotifyManager.onServerStopping()
@@ -269,7 +272,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         OnlineListBridge.handler = null
         onlineListManager?.stop()
         onlineListManager = null
-        agent.spigot.onlinelist.OnlineHistoryStore.closeAsync()
+        agent.monitor.OnlineHistoryStore.closeAsync()
         instance = null
         shutdownRuntime()
         CommandOutputAppender.removeInstance()

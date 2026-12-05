@@ -84,6 +84,10 @@ class NukkitConfigManager(private val plugin: HuHoBotNukkit) : AgentConfigReader
     override val dataDir: File get() = plugin.dataFolder.resolve("data")
     override val changedOnActivation: Set<String> get() = emptySet()
 
+    /* ── 对外便捷读取（基础层为 protected） ── */
+    internal fun chatlogKeep(): Int = rawInt("chatlog.keep", 300)
+    internal fun dataDirectory(): File = dataDir
+
     /* ── Nukkit 专属 ── */
 
     override fun customCommands(): List<CustomCommandDetail> {
