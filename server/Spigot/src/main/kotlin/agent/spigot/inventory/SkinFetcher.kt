@@ -1,5 +1,11 @@
 package agent.spigot.inventory
 
+import agent.spigot.onlinelist.SkinDiskCache
+
+import agent.spigot.onlinelist.SkinSources
+
+import agent.render.PlayerSkin
+
 import org.bukkit.Bukkit
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream

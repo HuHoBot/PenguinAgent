@@ -1,5 +1,7 @@
 package agent.spigot.onlinelist
 
+import agent.spigot.onlinelist.SkinSources
+
 import com.alibaba.fastjson.JSON
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -99,7 +101,7 @@ class SkinSources(
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = connectTimeoutMs.coerceIn(250, 15000)
                 connection.readTimeout = readTimeoutMs.coerceIn(250, 15000)
-                connection.setRequestProperty("User-Agent", "PenguinAgent/2.1.0")
+                connection.setRequestProperty("User-Agent", "PenguinAgent/2.2.0")
                 val status = connection.responseCode
                 if (status in 300..399) {
                     current = URL(url, connection.getHeaderField("Location") ?: return null).toString()

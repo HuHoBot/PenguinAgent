@@ -14,6 +14,7 @@ repositories {
 version = rootProject.version
 
 dependencies {
+    implementation("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation(project(":server-AdapterCommon"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
     implementation("redis.clients:jedis:5.0.0")

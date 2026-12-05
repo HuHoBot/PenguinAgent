@@ -1,0 +1,8 @@
+旗帜图案层贴图（运行时合成用）
+
+- 44 张 128×128 旗帜实体贴图（assets/minecraft/textures/entity/banner/*.png），
+  原样取自 Faithful 32x 26.3（Faithful 32x - 26.3.zip，SHA-256
+  596035002E8C369CA673B5B922CD532A38A2AAABE80F317F5AC4D5C7680C7BF2）。
+- ItemVariantIcons 按原版旗帜正面 UV 裁出旗面、横杆、旗杆，底色与各图案层按物品自身顺序
+  乘以原版染料色叠加；数据包自定义图案没有内置贴图时跳过该层，仍显示底色。
+- 许可：贴图版权归 Faithful Resource Pack，见 faithful32x/LICENSE.txt。

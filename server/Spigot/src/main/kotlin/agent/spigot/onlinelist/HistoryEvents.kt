@@ -1,5 +1,7 @@
 package agent.spigot.onlinelist
 
+import agent.monitor.OnlineHistoryStore
+
 import agent.spigot.HuHoBotSpigot
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority

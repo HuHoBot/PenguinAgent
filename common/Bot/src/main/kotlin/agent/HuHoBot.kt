@@ -137,8 +137,11 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         reloadRuntimeConfig()
         // WebUI 先启动：未配置机器人凭据时也要能打开管理页面完成扫码授权。
         WebUiServer.start()
+        agent.remote.RemoteManagement.start(this)
         launchQqClient()
-        UpdateChecker.checkOnStartup(this)
+        // OTA 检查失败不应阻止插件启动（部分运行时缺少 add-opens 时反射类加载受限）
+        runCatching { UpdateChecker.checkOnStartup(this) }
+            .onFailure { log_warning("OTA 检查跳过: " + (it.message ?: it.javaClass.simpleName)) }
     }
 
     /** 平台停止时调用，释放 SDK 日志桥接和公共运行时资源。 */
@@ -149,6 +152,7 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
             cancelQrAuth()
             QClient.shutdown()
         } finally {
+            agent.remote.RemoteManagement.stop()
             WebUiServer.stop()
             LoggerImpl.clearLogSink()
         }
@@ -196,7 +200,37 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
         }
     }
 
+
+    /** 把 ai.yml params 的字符串配置转成数值请求参数；全空返回 null。 */
+    private fun buildRequestParams(vararg values: String?): com.alibaba.fastjson.JSONObject? {
+        val obj = com.alibaba.fastjson.JSONObject()
+        val keys = listOf("temperature", "top_p", "frequency_penalty", "presence_penalty")
+        for ((index, value) in values.withIndex()) {
+            val v = value?.toDoubleOrNull() ?: continue
+            obj.put(keys[index], v)
+        }
+        return if (obj.isEmpty()) null else obj
+    }
+    /** 启动跨服务端桥（bridge.port>0 且 token 非空时）。 */
+    fun startBridgeServer() {
+        val p = getBridgePort()
+        if (p > 0) {
+            val allow = getBridgeAllowCommands()
+            val runner: ((String) -> String)? = if (allow) { cmd ->
+                runCatching {
+                    dispatchCommand(cmd).toCompletableFuture().get().getRawString()
+                }.getOrElse { "执行异常: " + (it.message ?: it.javaClass.simpleName) }
+            } else null
+            agent.bridge.BridgeServer.start(p, getBridgeToken(), runner, allow)
+        }
+    }
+
+    fun stopBridgeServer() = agent.bridge.BridgeServer.stop()
+
     /** 使用当前平台的命令执行器执行原生命令。 */
+    /** 群连续投递失败后自动移出 bot.groups；平台实现负责落盘与热重载。 */
+    fun removeGroupOpenId(openId: String): Boolean = false
+
     override fun dispatchCommand(command: String): CompletableFuture<HExecution> =
         createCommandExecutor().execute(command.removePrefix("/"))
 
@@ -230,6 +264,17 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
             systemPrompt = getAgentSystemPrompt(),
             allowedTools = getAgentTools(),
             searchProvider = getAgentSearchProvider(),
+            extraApiKeys = getAgentApiKeys(),
+            fallbackModels = getAgentFallbackModels(),
+            backupBaseUrl = getAgentBackupBaseUrl(),
+            backupApiKeys = getAgentBackupKeys(),
+            backupModel = getAgentBackupModel(),
+            requestParams = buildRequestParams(
+                getAgentParam("agent.params.temperature"), getAgentParam("agent.params.top-p"),
+                getAgentParam("agent.params.frequency-penalty"), getAgentParam("agent.params.presence-penalty")),
+            memoryGraphEnabled = getAgentMemoryGraphEnabled(),
+            memoryGraphBank = getAgentMemoryBank(),
+            memoryGraphInject = getAgentMemoryGraphInject(),
             searchApiUrl = getAgentSearchApiUrl(),
             searchApiKey = getAgentSearchApiKey(),
             searchFetchPages = getSearchFetchPages(),
@@ -246,6 +291,9 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
      */
     fun getWebUiConfigValues(): Map<String, Any?> = emptyMap()
 
+    /** Optional read-only, platform-specific management data. Never called on the network thread to mutate player state. */
+    fun remoteManagementOperation(operation: String, arguments: JSONObject): JSONObject? = null
+
     /** WebUI 读取指定群的可覆盖配置（与全局结构一致，返回生效值）。未实现时返回空 Map。 */
     fun getWebUiGroupConfigValues(groupId: String): Map<String, Any?> = emptyMap()
 
@@ -254,6 +302,11 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
      * 由各平台实现；未实现时返回 false。
      */
     fun applyWebUiConfigChanges(changes: JSONObject): Boolean = false
+
+    /** Revision and local authorisation are checked again at the actual commit boundary. */
+    fun applyManagedWebUiConfigChanges(changes: JSONObject,revision: String,guard: () -> Boolean): Boolean =
+        agent.remote.RemoteOperations.revision(this)==revision && guard() && applyWebUiConfigChanges(changes)
+
 
     /** WebUI 保存指定群的覆盖配置。未实现时返回 false。 */
     fun applyWebUiGroupConfigChanges(groupId: String, changes: JSONObject): Boolean = false
@@ -339,6 +392,10 @@ interface HuHoBot : LoggerProvider, ConfigProvider, CommandProvider, SchedulerPr
 
     /** 「我的绑定」个人卡片图；未启用或无绑定返回 null。 */
     fun getBindingCardImage(qqUserId: String): ByteArray? = null
+
+    /** 「玩家信息」大卡片图（战斗/在线时长/盔甲渲染）；平台未实现或无记录返回 null。 */
+    fun getPlayerInfoCardImage(playerName: String): ByteArray? = null
+
 
     /** 获取指定在线玩家的背包 PNG 图片字节数组；玩家离线或渲染失败返回 null。 */
     fun getPlayerInventoryImage(playerName: String): ByteArray? = null

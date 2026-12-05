@@ -35,7 +35,13 @@ public final class RhinoBridge implements AutoCloseable {
             if(!lock.tryLock(tickThread()?1:5000,TimeUnit.MILLISECONDS))throw new IllegalStateException("JavaScript context is busy; callback was not run on a second thread");
             acquired=true;if(closed)throw new IllegalStateException("JavaScript addon is unloaded");
             if(previous==null)deadline.set(System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(tickThread()?100:5000));
-            return factory.call(action);
+            return factory.call(cx->{
+                try{return action.run(cx);}
+                finally{
+                    // async/await 降级后靠 Promise 微任务继续执行；Rhino 不会自动跑，这里手动推进。
+                    try{cx.processMicrotasks();}catch(Throwable ignored){}
+                }
+            });
         } catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IllegalStateException("JavaScript interrupted",interrupted);}
         finally{if(previous==null)deadline.remove();else deadline.set(previous);if(acquired)lock.unlock();}
     }
@@ -48,6 +54,8 @@ public final class RhinoBridge implements AutoCloseable {
         return new String(java.nio.file.Files.readAllBytes(file.toPath()),StandardCharsets.UTF_8);
     }
     public void prepare(File file)throws IOException {String code=source(file);call(cx->{prepared=cx.compileString(code,file.getName(),1,null);return null;});}
+    /** 编译一段已经在内存里的源码（兼容层转译后的脚本走这里）。 */
+    public void prepareSource(String code,String name){call(cx->{prepared=cx.compileString(code,name,1,null);return null;});}
     public void runPrepared(){call(cx->{if(prepared==null)throw new IllegalStateException("JavaScript not prepared");return prepared.exec(cx,scope);});}
     public void eval(File file)throws IOException {String code=source(file);call(cx->cx.evaluateString(scope,code,file.getName(),1,null));}
     public Object eval(String code){return call(cx->cx.evaluateString(scope,code,"<addon>",1,null));}

@@ -1,0 +1,18 @@
+generated-icons：Minecraft 26.3 物品图标（预烘焙）
+
+- 来源：离线烘焙工具按 Minecraft Java 26.3 客户端的物品定义与方块模型几何，
+  使用 Faithful 32x（26.3 版）的贴图逐个渲染得到，不含原版贴图像素。
+  - 客户端 jar：26.3-client.jar，SHA-256 4508D006323F24FA02876310C192D739AF56516EB259000AC50F0909A68C9A2D
+  - 贴图包：Faithful 32x - 26.3.zip，SHA-256 596035002E8C369CA673B5B922CD532A38A2AAABE80F317F5AC4D5C7680C7BF2
+- 数量：1582 个（GENERATED_2D 748 个平面物品，BLOCK_MODEL 834 个方块模型），64×64 RGBA。
+  每个物品的渲染方式见 render-paths.tsv。
+- 未生成：76 个（unresolved.txt），主要是旗帜、潜影盒、箱子、头颅等特殊渲染器物品，
+  以及皮革盔甲、药水等运行时染色物品；它们继续走 special-variants、overrides 与原有贴图路径。
+- 方块模型图标（草方块、树叶等）已带群系色；草、蕨、高草、大型蕨、藤蔓、睡莲这几个平面图标
+  仍是灰度，由 InventoryRenderer.generatedIconTints 按平原配色补染。
+- 许可：贴图版权归 Faithful Resource Pack，见上一级目录的 LICENSE.txt。
+
+同批更新的 overrides/items/minecraft（同样基于 Faithful 32x 26.3 离线烘焙）：
+- 17 个潜影盒图标重新烘焙，盒盖与侧面的面边缘相互重叠，消除接缝处透出的白色斜缝。
+- honey_block：半透明方块模型直接烘焙效果不对，改用覆盖图（覆盖图优先于 generated-icons）。
+- decorated_pot：特殊渲染器物品，按陶罐的瓶身/瓶颈几何烘焙的无纹饰陶罐。

@@ -1,5 +1,7 @@
 package agent.spigot.inventory
 
+import agent.render.ArmorEquipmentSet
+
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import java.util.UUID
@@ -15,7 +17,7 @@ data class InventorySnapshot(
     val enderChest: List<ItemStack?>,
     val skinProfile: ServerSkinProfile? = null
 ) {
-    val armorVisuals: ArmorEquipmentSet = ArmorEquipmentSet.from(armor)
+    val armorVisuals: ArmorEquipmentSet = ArmorEquipmentSet.fromItems(armor)
 
     companion object {
         fun capture(player: Player): InventorySnapshot {

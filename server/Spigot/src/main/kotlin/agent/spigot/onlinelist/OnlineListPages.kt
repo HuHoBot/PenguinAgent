@@ -1,5 +1,8 @@
 package agent.spigot.onlinelist
 
+import agent.text.McTextParser
+
+
 import java.util.Locale
 
 /** 管理员/称号玩家优先；每一层都按名字首字母、完整名称稳定排序。 */

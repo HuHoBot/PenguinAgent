@@ -29,6 +29,8 @@ dependencies {
     implementation("net.kyori:adventure-text-serializer-gson:4.17.0")
     testImplementation(kotlin("test"))
     testImplementation("org.spigotmc:spigot-api:1.16.5-R0.1-SNAPSHOT")
+    // 兼容层测试要真的在 Rhino 上跑一遍转译结果，所以测试期需要编译期可见
+    testImplementation(files("libs/rhino-1.9.1.jar"))
     implementation(project(":common-Bot"))
     implementation(project(":server-AdapterCommon"))
     // 单 jar 多端：把 BungeeCord / Velocity 代理端适配并入主产物（compileOnly 的
@@ -83,7 +85,14 @@ tasks {
         dependsOn(shadowJar)
     }
 
+    val leanBuild = project.hasProperty("lean")
     shadowJar {
+        // -Plean：精简版——排除字体/贴图/立绘（运行时从仓库 runtime-assets 下载）
+        if (leanBuild) {
+            exclude("fonts/**")
+            exclude("online/**")
+            exclude("inventory/**")
+        }
         isPreserveFileTimestamps = false
         isReproducibleFileOrder = true
         doLast {
@@ -161,6 +170,12 @@ tasks {
 tasks.withType<Test>().configureEach {
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
     maxHeapSize="600m"
+    // src/stub/java 里的 org.slf4j 编译桩会进入 main classes 并在测试运行时抢在真实
+    // slf4j 之前被加载（缺 isTraceEnabled 等方法，sqlite-jdbc 等真实依赖会崩）。
+    // 把真实 slf4j-api 提到测试类路径最前；产物不受影响（shadowJar 已排除 org/slf4j/**）。
+    classpath = files(
+        configurations.testRuntimeClasspath.get().filter { it.name.startsWith("slf4j-api-") }
+    ) + classpath
 }
 
 tasks.processResources {

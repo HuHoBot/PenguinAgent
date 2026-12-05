@@ -64,8 +64,8 @@ class InventoryCommands : CommandSupport() {
             reply(plugin, event, "找不到该玩家、槽位为空，或玩家从未在本服产生可读的存档数据。")
             return
         }
+        // 只发图片：物品信息已完整渲染在图中，再发 NBT 文本会刷屏且没有额外价值
         replyWithImgBytes(plugin, event, info.lineSequence().firstOrNull().orEmpty(), image)
-        reply(plugin, event, info)
     }
 
     /**

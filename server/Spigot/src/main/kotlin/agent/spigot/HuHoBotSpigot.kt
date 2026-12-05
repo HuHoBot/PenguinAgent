@@ -1,5 +1,18 @@
 package agent.spigot
 
+import agent.render.ArmorEquipmentSet
+import agent.render.PlayerInfoCardRenderer
+import agent.spigot.inventory.fromItems
+
+import agent.spigot.onlinelist.SkinDiskCache
+
+import agent.spigot.onlinelist.SkinPolicy
+
+import agent.render.ActivityStore
+
+import agent.monitor.OnlineHistoryStore
+import agent.monitor.DailyReportTask
+import agent.chatlog.ChatLogStore
 import agent.HuHoBot
 import agent.QClient
 import agent.onlinelist.OnlineListBridge
@@ -82,6 +95,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     private lateinit var configManager: ConfigManager
     private lateinit var serverNotifyManager: ServerNotifyManager
     private lateinit var offlineInventorySnapshots: OfflineInventorySnapshots
+    /** 玩家活跃统计（在线日历/签到/击杀死亡），绑定卡片使用；可空以便降级。 */
+    var activityStore: agent.render.ActivityStore? = null
+        private set
     private var scriptAddonLoader: ScriptAddonLoader? = null
     private var onlineListManager: OnlineListManager? = null
     private var chatLogManager: agent.spigot.chatlog.ChatLogManager? = null
@@ -102,6 +118,19 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         agent.spigot.onlinelist.SkinDiskCache.configure(dataFolder)
         configManager = ConfigManager(this)
         configManager.initialize()
+        // 分支迁移：其它发行版/分支的 jar 直接替换为本分支时，自动迁移配置并矫正 URL
+        agent.migration.BranchMigration.flatYamlLoader = { file ->
+            val yaml = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file)
+            val out = mutableMapOf<String, String>()
+            for (key in yaml.getKeys(true)) {
+                val v = yaml.get(key) ?: continue
+                if (v is org.bukkit.configuration.ConfigurationSection) continue
+                out[key] = if (v is List<*>) com.alibaba.fastjson.JSON.toJSONString(v) else v.toString()
+            }
+            out
+        }
+        runCatching { agent.migration.BranchMigration.run(dataFolder, configManager.configFile) { log_info(it) } }
+            .onFailure { log_warning("分支迁移跳过: " + (it.message ?: it.javaClass.simpleName)) }
         agent.spigot.manager.FoliaScheduler.configure(configManager.serverModeOverride())
         val detectedMode = agent.spigot.manager.FoliaScheduler.mode()
         log_info("调度模式：${detectedMode.name.lowercase()}（plugin.yml 声明不参与判断；compatibility.server-mode=${pluginConfigMode()}）")
@@ -133,11 +162,11 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         // 使用教程（首次启动生成 CONFIG.md）
         runCatching { agent.spigot.manager.ConfigGuide.ensure(runtimeDataFolder) }
         // 在线人数历史（查在线图片的趋势折线图）
-        agent.spigot.onlinelist.OnlineHistoryStore.configureAsync(runtimeDataFolder)
+        agent.monitor.OnlineHistoryStore.configureAsync(runtimeDataFolder)
         // 性能预警（TPS/内存持续异常与恢复时通报 QQ 群）
         performanceWatcher.start()
         // 每日群报（daily-report.enabled 时按设定时间推送）
-        agent.spigot.monitor.DailyReportTask.start(this)
+        agent.monitor.DailyReportTask.start(this)
         // 强制 OTA（应急漏洞修补；未配置清单地址时完全静默）
         otaUpdater.start()
         // 退群自动解绑（轮询群成员列表，需 QQ 白名单能力）
@@ -149,6 +178,13 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         initializeOnlineListRenderer()
         restartChatLogRenderer()
         offlineInventorySnapshots = OfflineInventorySnapshots(this).also { it.start() }
+        activityStore = agent.render.ActivityStore(File(dataFolder, "data/activity.db")).also { it.start() }
+        startBridgeServer()
+        // 外部变量（PlaceholderAPI）：背包图片文本支持 %...% 变量（复用既有反射接入，在线玩家才解析）
+        agent.spigot.inventory.InventoryRenderer.externalVariableResolver = { playerName, text ->
+            agent.spigot.integration.PlaceholderApiSupport.apply(playerName, text)
+        }
+        activityStore?.let { server.pluginManager.registerEvents(agent.spigot.inventory.ActivityListener(it), this) }
         initializeRuntime()
         serverNotifyManager = ServerNotifyManager(this, configManager).also { it.onServerStarted() }
         scheduleForceBindCheck()
@@ -220,7 +256,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         runCatching { assetExecutor.shutdownNow() }
         runCatching { agent.spigot.manager.FontManager.shutdown() }
         runCatching { performanceWatcher.stop() }
-        runCatching { agent.spigot.monitor.DailyReportTask.stop() }
+        runCatching { agent.monitor.DailyReportTask.stop() }
         runCatching { otaUpdater.stop() }
         // 必须赶在 shutdownRuntime() 关掉 QQ 连接之前发送，否则关机通知发不出去。
         if (::serverNotifyManager.isInitialized) serverNotifyManager.onServerStopping()
@@ -235,6 +271,9 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         if (agent.chatlog.ChatLogBridge.handler === chatLogManager) agent.chatlog.ChatLogBridge.handler = null
         chatLogManager = null
         if (::offlineInventorySnapshots.isInitialized) offlineInventorySnapshots.close()
+        runCatching { stopBridgeServer() }
+        runCatching { activityStore?.stop() }
+        activityStore = null
         agent.spigot.inventory.SkinFetcher.close()
         agent.ai.JoinApproveManager.stop()
         agent.ai.GroupMemberVerifier.stop()
@@ -243,7 +282,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         OnlineListBridge.handler = null
         onlineListManager?.stop()
         onlineListManager = null
-        agent.spigot.onlinelist.OnlineHistoryStore.closeAsync()
+        agent.monitor.OnlineHistoryStore.closeAsync()
         instance = null
         shutdownRuntime()
         CommandOutputAppender.removeInstance()
@@ -432,7 +471,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
             assetExecutor.execute {
                 if (stopping) return@execute
                 try {
-                    InventoryRenderer.init(runtimeDataFolder, custom, inventory, ender, fit)
+                    InventoryRenderer.init(runtimeDataFolder, custom, inventory, ender, fit, configManager.texturePack())
                     if (!stopping) log_info("背包图片资源已在后台准备完成")
                 } catch (error: Throwable) {
                     if (!stopping) log_warning("背包图片资源准备失败：${error.message}")
@@ -929,6 +968,20 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         }
     }.getOrElse { "不可用（${it.javaClass.simpleName}）" }
 
+    override fun remoteManagementOperation(operation: String, arguments: com.alibaba.fastjson.JSONObject): com.alibaba.fastjson.JSONObject? {
+        // ai.yml 与 config.yml 分离；AI 配置读写走独立入口（受相同的本地授权门控约束）
+        if (operation == "ai.read" || operation == "ai.write") {
+            return agent.spigot.remote.AiConfigSupport.handle(this, operation, arguments)
+        }
+        if (operation == "memory.graph") {
+            return agent.spigot.remote.handleMemoryGraph(this, arguments)
+        }
+        if (operation == "memory.graph.write") {
+            return agent.spigot.remote.handleMemoryGraphWrite(this, arguments)
+        }
+        return agent.spigot.remote.RemoteSpigotSupport.read(this,operation,arguments,::findInventorySnapshot,::formatItem,::describeItem)
+    }
+
     private fun findInventorySnapshot(playerName: String): InventorySnapshot? =
         offlineInventorySnapshots.find(playerName)
 
@@ -1148,6 +1201,13 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getFilterRegexList(): List<String> = configManager.filterRegexList()
     override fun getAdminMode(): AdminMode = configManager.adminMode()
     override fun getAdminList(): List<String> = configManager.adminOpenIds()
+    override fun getBridgePort(): Int = configManager.bridgePort()
+    override fun getBridgeToken(): String = configManager.bridgeToken()
+    override fun getBridgeAllowCommands(): Boolean = configManager.bridgeAllowCommands()
+
+    override fun removeGroupOpenId(openId: String): Boolean =
+        if (::configManager.isInitialized) configManager.removeGroupOpenId(openId) else false
+
     override fun getGroupOpenIdList(): List<String> = configManager.groupOpenIds()
     override fun isUpdateCheckEnabled(): Boolean = configManager.isUpdateCheckEnabled()
     override fun getUpdateCheckUrls(): String = configManager.updateCheckUrls()
@@ -1219,6 +1279,18 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
 
     override fun getFullAmount(): Boolean = configManager.fullForwardingByDefault()
     override fun getCommandList(): Map<String, Boolean> = configManager.commandSwitches()
+
+    override fun isCommandAllowedForGroup(command: String, groupId: String?, enabled: Boolean): Boolean {
+        if (!enabled) return false
+        if (!configManager.commandWildcardEnabled()) return false
+        val base = "commands.$command."
+        if (groupId != null) {
+            if (groupId in configManager.commandGroupList("$base.blacklist")) return false
+            val whitelist = configManager.commandGroupList("$base.whitelist")
+            if (whitelist.isNotEmpty() && groupId !in whitelist) return false
+        }
+        return true
+    }
     override fun getAuditBaseUrl(): String? = configManager.auditBaseUrl()
     override fun getAuditApiKey(): String? = configManager.auditApiKey()
     override fun getAuditModel(): String? = configManager.auditModel()
@@ -1231,13 +1303,55 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun isDailyReportEnabled(): Boolean = configManager.dailyReportEnabled()
     override fun getDailyReportTime(): String = configManager.dailyReportTime()
 
+    override fun getPlayerInfoCardImage(playerName: String): ByteArray? =
+        runCatching {
+            agent.render.PlayerInfoCardRenderer.render(activityStore, buildInfoPrepared(playerName, "玩家信息"))
+        }.getOrNull()
+
+    /** 构建「玩家信息 / 我的绑定」大卡片的渲染输入（头像+模型+环境数据）。 */
+    private fun buildInfoPrepared(playerName: String, headerTitle: String): agent.render.PlayerInfoCardRenderer.Prepared {
+        val onlinePlayer = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName) }.getOrNull()
+        return agent.render.PlayerInfoCardRenderer.Prepared(
+                playerName = playerName,
+                online = onlinePlayer != null,
+                headImage = runCatching {
+                    val skin = agent.spigot.inventory.SkinFetcher.fetchSkin(playerName = playerName) ?: return@runCatching null
+                    val head = skin.image.getSubimage(8, 8, 8, 8)
+                    val img = java.awt.image.BufferedImage(54, 54, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                    val g = img.createGraphics()
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
+                    g.drawImage(head, 0, 0, 54, 54, null); g.dispose(); img
+                }.getOrNull(),
+                modelImage = runCatching {
+                    val skin = agent.spigot.inventory.SkinFetcher.fetchSkin(playerName = playerName) ?: return@runCatching null
+                    val renderer = agent.render.PlayerModelRenderer(220, 372)
+                    if (onlinePlayer != null) {
+                        val equipment = ArmorEquipmentSet.fromItems(onlinePlayer.equipment?.armorContents?.toList() ?: emptyList())
+                        val assets = agent.render.EquipmentAssetResolver()
+                        runCatching { renderer.render(skin, equipment, assets) }.getOrNull() ?: runCatching { renderer.render(skin) }.getOrNull()
+                    } else runCatching { renderer.render(skin) }.getOrNull()
+                }.getOrNull(),
+                worldName = onlinePlayer?.world?.name.orEmpty(),
+                pingMs = runCatching { onlinePlayer?.ping ?: -1 }.getOrDefault(-1),
+                permGroup = runCatching { org.bukkit.Bukkit.getScoreboardManager()?.mainScoreboard?.getEntryTeam(playerName)?.name.orEmpty() }.getOrDefault(""),
+                fontFamily = runCatching { agent.spigot.manager.FontManager.chooseFont("") }.getOrNull(),
+                headerTitle = headerTitle,
+                firstPlayedMs = runCatching { org.bukkit.Bukkit.getOfflinePlayer(playerName).firstPlayed.takeIf { it > 0 } ?: -1L }.getOrDefault(-1L),
+            )
+    }
+
     override fun getBindingCardImage(qqUserId: String): ByteArray? {
         if (!configManager.bindingCardEnabled()) return null
         val bound = agent.state.CommandRepositories.bindings.getBinding(qqUserId) ?: return null
         val names = bound.playerNames
         if (names.isEmpty()) return null
         return runCatching {
-            agent.spigot.inventory.BindingCardRenderer.render(this, names, configManager.serverName() + " · 绑定卡片")
+            if (names.size == 1) {
+                // 单绑定：与「玩家信息」同款大卡片，左上标题为「我的绑定」
+                agent.render.PlayerInfoCardRenderer.render(activityStore, buildInfoPrepared(names[0], "我的绑定"))
+            } else {
+                agent.spigot.inventory.BindingCardRenderer.render(this, names, "我的绑定")
+            }
         }.onFailure { log_warning("绑定卡片渲染失败: ${it.message}") }.getOrNull()
     }
     override fun getAgentMemoryMaxItems(): Int = configManager.agentMemoryMaxItems()
@@ -1264,6 +1378,27 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getAgentEnabled(): Boolean = configManager.agentEnabled()
     override fun getAgentBaseUrl(): String? = configManager.agentBaseUrl()
     override fun getAgentApiKey(): String? = configManager.agentApiKey()
+    override fun getAgentApiKeys(): List<String> = configManager.aiAgentKeys()
+    override fun getAgentFallbackModels(): List<String> = configManager.aiAgentFallbackModels()
+    override fun getAgentBackupBaseUrl(): String? = configManager.aiAgentBackupBaseUrl()
+    override fun getAgentBackupKeys(): List<String> = configManager.aiAgentBackupKeys()
+    override fun getAgentBackupModel(): String? = configManager.aiAgentBackupModel()
+    override fun getAgentWhitelist(): List<String> = configManager.aiAgentWhitelist()
+    override fun getAgentBlacklist(): List<String> = configManager.aiAgentBlacklist()
+    override fun getAgentParam(path: String): String? = configManager.aiParam(path)
+
+    override fun getAgentMemoryGraphEnabled(): Boolean = configManager.aiAgentMemoryGraphEnabled()
+    override fun getAgentMemoryBank(): String = configManager.aiAgentMemoryBank()
+    override fun getAgentMemoryGraphInject(): Int = configManager.aiAgentMemoryGraphInject()
+    override fun getOcrBaseUrl(): String? = configManager.aiOcrBaseUrl()
+    override fun getOcrApiKey(): String? = configManager.aiOcrApiKey()
+    override fun getOcrModel(): String? = configManager.aiOcrModel()
+    override fun getAsrBaseUrl(): String? = configManager.aiAsrBaseUrl()
+    override fun getAsrApiKey(): String? = configManager.aiAsrApiKey()
+    override fun getAsrModel(): String? = configManager.aiAsrModel()
+    override fun getImageGenBaseUrl(): String? = configManager.aiImageGenBaseUrl()
+    override fun getImageGenApiKey(): String? = configManager.aiImageGenApiKey()
+    override fun getImageGenModel(): String? = configManager.aiImageGenModel()
     override fun getAgentModel(): String? = configManager.agentModel()
     override fun getAgentCommandMode(): AgentCommandMode = configManager.agentCommandMode()
 
@@ -1285,6 +1420,13 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getChatAiEnabled(): Boolean = configManager.chatAiEnabled()
     override fun getChatAiBaseUrl(): String? = configManager.chatAiBaseUrl()
     override fun getChatAiApiKey(): String? = configManager.chatAiApiKey()
+    override fun getChatAiApiKeys(): List<String> = configManager.aiChatKeys()
+    override fun getChatAiFallbackModels(): List<String> = configManager.aiChatFallbackModels()
+    override fun getChatAiBackupBaseUrl(): String? = configManager.aiChatBackupBaseUrl()
+    override fun getChatAiBackupKeys(): List<String> = configManager.aiChatBackupKeys()
+    override fun getChatAiBackupModel(): String? = configManager.aiChatBackupModel()
+    override fun getChatAiWhitelist(): List<String> = configManager.aiChatWhitelist()
+    override fun getChatAiBlacklist(): List<String> = configManager.aiChatBlacklist()
     override fun getChatAiModel(): String? = configManager.chatAiModel()
     override fun getChatAiTrigger(): String = configManager.chatAiTrigger()
     override fun getChatAiThink(): Boolean = configManager.chatAiThink()
@@ -1607,6 +1749,21 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
                 }
             }
         }
+
+    override fun applyManagedWebUiConfigChanges(changes: JSONObject, revision: String, guard: () -> Boolean): Boolean {
+        if (stopping || FoliaScheduler.isTickThread()) return false
+        val waiter=java.util.concurrent.CompletableFuture<Boolean>()
+        return try {
+            reloadExecutor.execute {
+                try {
+                    if(agent.remote.RemoteOperations.revision(this)!=revision || !guard()) {waiter.complete(false);return@execute}
+                    configManager.updateFile(changes.entries.associate {it.key to convertJsonValue(it.value)})
+                    requestConfigReload(false,waiter)
+                } catch(_: Exception) {waiter.complete(false)}
+            }
+            waiter.get(35,java.util.concurrent.TimeUnit.SECONDS)
+        } catch(_: Exception) {false}
+    }
 
     override fun applyWebUiConfigChanges(changes: JSONObject): Boolean {
         if (stopping) return false

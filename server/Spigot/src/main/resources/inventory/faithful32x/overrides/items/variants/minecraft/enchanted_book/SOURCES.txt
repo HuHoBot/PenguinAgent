@@ -1,0 +1,9 @@
+附魔书变体图标
+
+- 128 张按附魔与等级区分的附魔书图标，原样取自 Faithful 32x 附加包
+  「Vanilla CIT Enchanted Books」（Vanilla CIT Enchanted Books.zip，SHA-256
+  53EBD41FD5E7A3F8D204C9B5C8E27B2BB8594D3959985DE81A62740B99C8F6E0）。
+  美术作者：Zelario12、Fireon12064、BellPepperBrian。
+- 选择规则与附加包的物品模型组件选择一致：书上恰好只有一种存储附魔、且等级在原版范围内时
+  使用对应图标；多附魔、超范围等级或未知附魔仍显示普通附魔书。
+- 该附加包自称 Faithful 32x 附加包，美术仍受 Faithful License 约束，见 faithful32x/LICENSE.txt。

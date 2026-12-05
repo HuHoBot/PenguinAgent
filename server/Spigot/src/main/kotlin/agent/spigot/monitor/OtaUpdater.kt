@@ -56,9 +56,9 @@ class OtaUpdater(private val plugin:HuHoBotSpigot) {
             .firstNotNullOfOrNull { j.getString(it) } ?: minimum ?: return
         val required=minimum ?: target
         if(!ReleasePolicy.needs(plugin.getPluginVersion(),required,target))return
-        val keys= listOf("downloadUrl","download_url","jarUrl","jar_url","download","downloadLink","download_link","url")
-        val url=keys.firstNotNullOfOrNull { j.getString(it) }?:return
-        if(!FetchRoutes.releaseAsset(url))return
+        // 安全边界：下载地址只由版本号推导（官方仓库对应 Release 资产）。
+        // 清单中的 downloadUrl/url 等链接字段一律忽略，PR 贡献者无法把强制 OTA 指向其他文件。
+        val url=agent.update.ReleaseAssets.spigotJarUrl(target)?:return
         val sha=listOf("sha256","SHA256","checksum").firstNotNullOfOrNull { j.getString(it) }?.lowercase()?:return
         if(!sha.matches(Regex("[a-f0-9]{64}")))return
         val stateFile=plugin.getDataDirectory()?.resolve("release-state.json") ?: plugin.dataFolder.resolve("data/release-state.json")

@@ -69,7 +69,7 @@ function button(className, label, iconId, attrs = {}) {
     if (iconId) btn.appendChild(icon(iconId));
     if (label) btn.appendChild(h("span", null, label));
     for (const [key, value] of Object.entries(attrs)) {
-        if (key === "dataset") {
+        if (section.key === "dataset") {
             for (const [dk, dv] of Object.entries(value)) btn.dataset[dk] = dv;
         } else {
             btn.setAttribute(key, value);
@@ -259,8 +259,8 @@ const NAV_GROUPS = [
         "online-list", "inventory", "daily-report"]],
     ["安全与权限", ["admin", "binding", "whitelist", "filter-regex", "command-blacklist", "audit",
         "join-approve"]],
-    ["AI 与指令", ["agent", "chat-ai", "tts", "search", "commands", "custom-commands"]],
-    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network"]],
+    ["AI 与指令", ["agent", "chat-ai", "tts", "search", "commands", "custom-commands", "ai", "memory"]],
+    ["系统与扩展", ["addons", "features", "update-check", "placeholder-api", "network", "remote-management"]],
 ];
 
 const GENERAL_TITLES = {
@@ -471,6 +471,11 @@ async function loadConfig(scope = "global") {
 
     state.schema = Array.isArray(data.schema) ? data.schema : [];
     state.sectionMap = new Map(state.schema.map((section) => [section.key, section]));
+    if (!state.schema.some((s) => s.key === "ai")) {
+        state.schema.push({ key: "ai", title: "AI 配置", description: "独立的 ai.yml：密钥池、降级模型、备用 API、黑白名单、记忆库与媒体管线。" });
+        state.schema.push({ key: "memory", title: "记忆库", description: "蜘蛛网式记忆：节点之间可建立命名连接，AI 可通过工具读写。" });
+        state.sectionMap = new Map(state.schema.map((s) => [s.key, s]));
+    }
     state.values = data.values || {};
     state.loadedScope = group || "global";
     state.platform = data.platform || state.platform || "";
@@ -648,12 +653,15 @@ function markDirty(value) {
 }
 
 function updateSaveUi() {
+    // ai / memory 两页是即时保存的 RPC 卡片，不走全局"保存更改"
     const isConfig = !!state.active && state.active !== "status" && state.active !== "addons"
+        && state.active !== "ai" && state.active !== "memory"
         && state.sectionMap.has(state.active);
     const save = $("#save-btn");
     if (save) save.classList.toggle("hidden", !isConfig);
     $("#dirty-chip").classList.toggle("hidden", !(isConfig && state.dirty));
-    $("#fab-save").classList.toggle("hidden", !(isConfig && state.dirty));
+    // 顶部「保存更改」在视野内时不再浮出第二个按钮，避免重复且遮住表格右下角的输入框。
+    $("#fab-save").classList.toggle("hidden", !(isConfig && state.dirty && !state.saveButtonInView));
 }
 
 async function confirmDiscard() {
@@ -706,6 +714,8 @@ function renderSection(section) {
     form.dataset.section = section.key;
 
     if (section.key === "commands") form.appendChild(renderScopeCard(section));
+    if (section.key === "ai") { form.appendChild(aiYmlCard()); return; }
+    if (section.key === "memory") { form.appendChild(memoryCard()); return; }
     if (section.key === "bot") form.appendChild(renderQrCard());
 
     for (const group of groupFields(section)) {
@@ -714,7 +724,202 @@ function renderSection(section) {
     markDirty(false);
 }
 
+function aiRpc(operation, args = {}) {
+    return request("/api/management/rpc", { method: "POST", body: { operation, arguments: args }, redirect: false }).then(d => d.data ?? d);
+}
+
+function aiYmlCard() {
+    const w = h("div");
+    const note = h("p", "ai-note", "这里是独立的 ai.yml 配置，改动后点底部「保存并同步」立即生效；密钥只写不读，留空表示未设置。");
+    const st = h("p", "muted", "正在读取 ai.yml…"); w.append(note, st);
+    aiRpc("ai.config.read").then((data) => {
+        const vals = data.values || {}; const rev = data.revision || "";
+        Object.assign(state.values, vals);
+        w.replaceChildren();
+        const dirty = new Set();
+        for (const group of AI_SCHEMA) {
+            const vis = group.fields.filter(f => vals[f.path] !== undefined);
+            if (!vis.length && !group.always) continue;
+            const fields = vis.map(f => ({ ...f }));
+            const card = renderSettingsCard({ title: group.title, fields });
+            for (const row of card.querySelectorAll("[data-field-path]")) {
+                const p = row.dataset.fieldPath;
+                const inp = row.querySelector("input,textarea,select");
+                if (inp) inp.addEventListener("input", () => dirty.add(p));
+            }
+            w.appendChild(card);
+        }
+        const sf = h("form", "ai-save-bar"); const sv = h("button", null, "保存并同步"); sv.type = "submit"; sf.appendChild(sv);
+        sf.onsubmit = async (e) => {
+            e.preventDefault(); sv.disabled = true;
+            try {
+                const ch = {};
+                for (const p of dirty) {
+                    const raw = vals[p];
+                    const inp = w.querySelector('[data-field-path="' + p + '"] input, [data-field-path="' + p + '"] textarea');
+                    if (!inp) continue;
+                    if (Array.isArray(raw)) { const nx = inp.value.split("\n").map(x => x.trim()).filter(Boolean); if (JSON.stringify(nx) !== JSON.stringify(raw)) ch[p] = nx; }
+                    else if (inp.value !== String(raw ?? "")) ch[p] = inp.value;
+                }
+                if (!Object.keys(ch).length) { toast("没有修改", "info", 1600); return; }
+                await aiRpc("ai.config.write", { revision: rev, changes: ch });
+                toast("AI 配置已保存并生效", "success");
+                await renderSection(state.sectionMap.get("ai"));
+            } catch (e) { toast(e.message, "error", 3000); } finally { sv.disabled = false; }
+        };
+        w.appendChild(sf);
+    }).catch((e) => { st.textContent = "读取失败：" + e.message; });
+    return w;
+}
+
+function memoryCard() {
+    const w = h("div"); const st = h("p", "muted", "正在读取记忆库…"); w.appendChild(st);
+    (async () => {
+        try {
+            const ai = await aiRpc("ai.config.read").catch(() => ({ values: {} }));
+            const bank = (ai.values || {})["agent.memory-graph.bank"] || "default";
+            const data = await aiRpc("memory.graph.read", { bank });
+            w.replaceChildren();
+            const dcy = (b) => decodeURIComponent(escape(atob(b)));
+            const isEnv = bank === dcy("5rex5bqm5rGC57Si5LmL5rW3");
+            setEnvPage(isEnv);
+            const banner = h("div", isEnv ? "env-banner" : "memory-banner",
+                isEnv ? dcy("5q2j5Zyo5rex5rW35Lit6YGo5ri44oCm4oCm") + "（" + (data.nodes || []).length + " " + dcy("5q616K6w5b+G5rKJ55yg5LqO5q2k") + "）"
+                      : "记忆库：" + bank + "（" + (data.nodes || []).length + " 条记忆）");
+            if (typeof isEnv !== "undefined" && isEnv) banner.setAttribute("data-em", dcy("8J+Qsw=="));
+            w.appendChild(banner);
+            const editor = h("div", "memory-editor hidden");
+            const ti = h("input"); ti.placeholder = "记忆标题";
+            const bi = document.createElement("textarea"); bi.rows = 3; bi.placeholder = "记忆正文";
+            const tg = h("input"); tg.placeholder = "标签（逗号分隔）";
+            editor.append(ti, bi, tg);
+            const sb = h("button", null, "保存"); sb.type = "button";
+            let eid = "";
+            sb.onclick = async () => {
+                sb.disabled = true;
+                try {
+                    await aiRpc("memory.graph.write", { bank, action: eid ? "update" : "create", id: eid, title: ti.value, body: bi.value, tags: tg.value.split(/[,，]/).map(x => x.trim()).filter(Boolean) });
+                    toast(eid ? "记忆已更新" : "记忆已创建", "success");
+                    editor.classList.add("hidden"); await renderSection(state.sectionMap.get("memory"));
+                } catch (e) { toast(e.message, "error", 3000); } finally { sb.disabled = false; }
+            };
+            editor.append(sb);
+            const ab = h("button", "memory-new-btn", "＋ 新建记忆"); ab.type = "button";
+            ab.onclick = () => { eid = ""; ti.value = ""; bi.value = ""; tg.value = ""; editor.classList.remove("hidden"); ti.focus(); };
+            w.appendChild(ab); w.appendChild(editor);
+            for (const node of data.nodes || []) {
+                const row = h("div", "memory-node");
+                row.appendChild(h("strong", null, node.title));
+                row.appendChild(h("span", "muted", (node.tags || []).join("、")));
+                row.appendChild(h("p", null, node.body));
+                const act = h("div", "memory-actions");
+                const eb = h("button", null, "编辑"); eb.type = "button";
+                eb.onclick = () => { eid = node.id; ti.value = node.title; bi.value = node.body; tg.value = (node.tags || []).join(","); editor.classList.remove("hidden"); };
+                const db = h("button", null, "删除"); db.type = "button";
+                db.onclick = async () => { await aiRpc("memory.graph.write", { bank, action: "delete", id: node.id }); await renderSection(state.sectionMap.get("memory")); };
+                act.append(eb, db); row.appendChild(act);
+                w.appendChild(row);
+            }
+            if (!(data.nodes || []).length) w.appendChild(h("p", "muted", "记忆库为空；点「＋ 新建记忆」开始积累。"));
+        } catch (e) { w.replaceChildren(h("p", "muted", "读取失败：" + e.message)); }
+    })();
+    return w;
+}
+
+/* ───────────────────────── AI 配置（ai.yml）与记忆库 ───────────────────────── */
+
+const AI_SCHEMA = [
+  { title: "基础设置", always: true, fields: [
+    { path: "agent.enabled", label: "启用 Agent", description: "服务器管理 AI 总开关", type: "boolean" },
+    { path: "agent.base-url", label: "接口地址", description: "OpenAI 兼容接口，通常填到 /v1", type: "text" },
+    { path: "agent.model", label: "模型名称", description: "需与服务提供方一致", type: "text" },
+    { path: "agent.max-steps", label: "任务轮数上限", description: "每个请求允许的模型/工具往返轮数", type: "number" },
+    { path: "agent.max-tokens", label: "最大生成 token", description: "0 表示使用服务商默认值", type: "number" },
+    { path: "agent.timeout-seconds", label: "读超时（秒）", description: "推理模型可调大", type: "number" },
+    { path: "agent.command-mode", label: "命令执行模式", description: "manual 更安全", type: "text" },
+  ]},
+  { title: "思考配置", fields: [
+    { path: "agent.think", label: "原生深度思考", description: "推理模型适用", type: "boolean" },
+    { path: "agent.think-level", label: "思考等级", description: "low/medium/high 或数字预算", type: "text" },
+    { path: "agent.think-param", label: "思考参数名", description: "reasoning_effort / thinking_budget", type: "text" },
+    { path: "agent.think-visibility", label: "思考内容展示", description: "log / group / all", type: "text" },
+    { path: "agent.think-guide", label: "思考引导", description: "非推理模型用提示词模拟", type: "boolean" },
+  ]},
+  { title: "密钥池", fields: [
+    { path: "agent.api-key", label: "接口密钥", description: "密钥只写不读；留空表示未设置", type: "password" },
+    { path: "agent.keys", label: "密钥池", description: "每行一个密钥，按顺序尝试", type: "list" },
+  ]},
+  { title: "降级与备用", fields: [
+    { path: "agent.fallback-models", label: "降级模型", description: "主模型失败后按顺序尝试", type: "list" },
+    { path: "agent.backup-api.base-url", label: "备用接口地址", description: "全部密钥与模型失败后使用", type: "text" },
+    { path: "agent.backup-api.model", label: "备用模型", description: "留空沿用主模型", type: "text" },
+  ]},
+  { title: "黑白名单", fields: [
+    { path: "agent.whitelist", label: "白名单", description: "群 OpenID；非空时仅名单内可用", type: "list" },
+    { path: "agent.blacklist", label: "黑名单", description: "优先于白名单", type: "list" },
+  ]},
+  { title: "记忆库", fields: [
+    { path: "agent.memory-graph.enabled", label: "蜘蛛网记忆库", description: "为 Agent 提供记忆工具与自动注入", type: "boolean" },
+    { path: "agent.memory-graph.bank", label: "记忆库名称", description: "多库按名称区分；设置彩蛋名称有惊喜", type: "text" },
+    { path: "agent.memory-graph.inject", label: "自动注入条数", description: "每轮任务附带的相关记忆条数", type: "number" },
+    { path: "agent.memory.enabled", label: "长期记忆", description: "AI 可通过工具写入与调取", type: "boolean" },
+    { path: "agent.memory.max-items", label: "记忆条数上限", description: "每个群保留的条数", type: "number" },
+  ]},
+  { title: "模型参数", fields: [
+    { path: "agent.params.temperature", label: "采样温度", description: "0~2，越低越确定", type: "text" },
+    { path: "agent.params.top-p", label: "Nucleus 采样", description: "0~1", type: "text" },
+    { path: "agent.params.frequency-penalty", label: "频率惩罚", description: "-2~2", type: "text" },
+    { path: "agent.params.presence-penalty", label: "存在惩罚", description: "-2~2", type: "text" },
+  ]},
+  { title: "聊天 AI 基础", always: true, fields: [
+    { path: "chat-ai.enabled", label: "启用聊天 AI", description: "@机器人 + 非指令消息触发", type: "boolean" },
+    { path: "chat-ai.base-url", label: "接口地址", description: "OpenAI 兼容接口", type: "text" },
+    { path: "chat-ai.model", label: "模型名称", description: "需与服务提供方一致", type: "text" },
+    { path: "chat-ai.system-prompt", label: "系统提示词", description: "聊天 AI 的人格设定", type: "textarea" },
+    { path: "chat-ai.max-context", label: "最大上下文条数", description: "0 使用 config.yml 默认", type: "number" },
+  ]},
+  { title: "聊天 AI 密钥与降级", fields: [
+    { path: "chat-ai.api-key", label: "接口密钥", description: "密钥只写不读", type: "password" },
+    { path: "chat-ai.keys", label: "密钥池", description: "每行一个密钥", type: "list" },
+    { path: "chat-ai.fallback-models", label: "降级模型", description: "主模型失败后按顺序尝试", type: "list" },
+    { path: "chat-ai.backup-api.base-url", label: "备用接口地址", description: "最后尝试", type: "text" },
+    { path: "chat-ai.backup-api.model", label: "备用模型", description: "留空沿用主模型", type: "text" },
+  ]},
+  { title: "聊天 AI 黑白名单", fields: [
+    { path: "chat-ai.whitelist", label: "白名单", description: "群 OpenID", type: "list" },
+    { path: "chat-ai.blacklist", label: "黑名单", description: "优先于白名单", type: "list" },
+  ]},
+  { title: "媒体管线", fields: [
+    { path: "media.ocr.base-url", label: "OCR 接口", description: "图片转文字", type: "text" },
+    { path: "media.ocr.api-key", label: "OCR 密钥", description: "密钥只写不读", type: "password" },
+    { path: "media.ocr.model", label: "OCR 模型", description: "视觉模型", type: "text" },
+    { path: "media.asr.base-url", label: "语音识别接口", description: "QQ 语音转文字", type: "text" },
+    { path: "media.asr.api-key", label: "语音识别密钥", description: "密钥只写不读", type: "password" },
+    { path: "media.asr.model", label: "语音识别模型", description: "whisper-1 等", type: "text" },
+    { path: "media.image-gen.base-url", label: "图像生成接口", description: "Agent 可调用生成图片", type: "text" },
+    { path: "media.image-gen.api-key", label: "图像生成密钥", description: "密钥只写不读", type: "password" },
+    { path: "media.image-gen.model", label: "图像生成模型", description: "按服务商选择", type: "text" },
+  ]},
+  { title: "联网搜索", fields: [
+    { path: "search.provider", label: "搜索服务商", description: "none/exa/brave/jina/zhipu/doubao/deepseek/custom/js", type: "text" },
+    { path: "search.api-key", label: "搜索密钥", description: "留空禁用搜索", type: "password" },
+    { path: "search.api-url", label: "自定义地址", description: "provider=custom 时必填", type: "text" },
+  ]},
+  { title: "语音合成", fields: [
+    { path: "tts.enabled", label: "启用语音合成", description: "TTS 总开关", type: "boolean" },
+    { path: "tts.base-url", label: "接口地址", description: "语音合成服务", type: "text" },
+    { path: "tts.api-key", label: "接口密钥", description: "密钥只写不读", type: "password" },
+  ]},
+  { title: "内容审核", fields: [
+    { path: "audit.base-url", label: "审核接口", description: "OpenAI 兼容复核服务", type: "text" },
+    { path: "audit.api-key", label: "审核密钥", description: "密钥只写不读", type: "password" },
+    { path: "audit.model", label: "审核模型", description: "复核使用的模型", type: "text" },
+  ]},
+];
+
+function setEnvPage(on) { document.body.classList.toggle("mg-env-page", on); }
 function renderSettingsCard(group) {
+
     const card = h("section", "settings-card");
     const head = h("div", "card-head");
     const title = h("h2");
@@ -1178,6 +1383,11 @@ function renderScopeCard(section) {
     controls.appendChild(selectWrap);
 
     if (isGroup) {
+        const rebuild = button("btn btn-ghost btn-sm", "重新同步本群面板", "i-layers");
+        rebuild.title = "群里 @机器人 不弹出指令面板时使用：删掉本群所用的 QQ 指令面板并按当前配置重建";
+        rebuild.addEventListener("click", () => rebuildGroupPanel(rebuild, scope));
+        controls.appendChild(rebuild);
+
         const reset = button("btn btn-ghost btn-sm", "恢复全局配置", "i-refresh");
         reset.title = "删除该群的覆盖配置，恢复使用全局设置";
         reset.addEventListener("click", () => resetGroupScope(section, scope));
@@ -1210,6 +1420,29 @@ function renderScopeCard(section) {
     });
 
     return card;
+}
+
+async function rebuildGroupPanel(trigger, scope) {
+    const ok = await askConfirm({
+        title: "重新同步本群面板？",
+        message: "将删掉「" + groupLabel(scope) + "」所用的 QQ 指令面板并重新创建。"
+            + "用于面板在 QQ 端整块不显示、普通保存同步也救不回来的情况；"
+            + "与本群共用同一面板的群会一起重建。",
+        okText: "删除并重建",
+    });
+    if (!ok) return;
+    trigger.disabled = true;
+    try {
+        const result = await request("/api/group-panel/rebuild", {
+            method: "POST",
+            body: { group: scope },
+        });
+        toast(result.message || "面板已重新建好", "success");
+    } catch (error) {
+        toast("重建面板失败：" + error.message, "error");
+    } finally {
+        trigger.disabled = false;
+    }
 }
 
 async function resetGroupScope(section, scope) {
@@ -1522,6 +1755,45 @@ function buildServerPanel(data) {
     return card;
 }
 
+function buildBridgePanel(bridge) {
+    const card = h("div", "info-card");
+    const head = h("div", "info-card-head");
+    head.appendChild(h("h2", null, "跨服务端桥"));
+    const running = !!(bridge && bridge.running);
+    head.appendChild(h("span", "badge-muted", running ? (bridge["allow-commands"] ? "运行中 · 允许指令" : "运行中") : "未启用"));
+    card.appendChild(head);
+
+    const body = h("div", "info-card-body");
+    if (!running) {
+        const empty = h("div", "empty-panel");
+        empty.appendChild(icon("i-link"));
+        empty.appendChild(h("span", null, "未启用：在 config.yml 设置 bridge.port 与 bridge.token 后重启"));
+        body.appendChild(empty);
+        card.appendChild(body);
+        return card;
+    }
+    const servers = Array.isArray(bridge?.servers) ? bridge.servers : [];
+    const row = h("div", "kv-row");
+    row.appendChild(h("span", "kv-key", "端口"));
+    row.appendChild(h("span", "kv-val", String(bridge.port || "-")));
+    body.appendChild(row);
+    if (!servers.length) {
+        const empty = h("div", "empty-panel");
+        empty.appendChild(icon("i-link"));
+        empty.appendChild(h("span", null, "暂无桥客户端接入（Nukkit / Fabric / Forge / Allay / PMMP 任一端连接后显示）"));
+        body.appendChild(empty);
+    }
+    for (const srv of servers) {
+        const item = h("div", "kv-row");
+        item.appendChild(h("span", "kv-key", srv.name || "unnamed"));
+        const players = Array.isArray(srv.players) ? srv.players : [];
+        item.appendChild(h("span", "kv-val", (srv.connected === false ? "已断线 · " : "在线 · ") + players.length + " 人" + (players.length ? "：" + players.join("、") : "")));
+        body.appendChild(item);
+    }
+    card.appendChild(body);
+    return card;
+}
+
 function buildOnlinePanel(online) {
     const card = h("div", "info-card");
     const head = h("div", "info-card-head");
@@ -1576,6 +1848,7 @@ function renderStatusContent() {
     const columns = h("div", "status-columns");
     columns.appendChild(buildGroupPanel(groups));
     columns.appendChild(buildServerPanel(data));
+    columns.appendChild(buildBridgePanel(data.bridge));
     fragment.appendChild(columns);
     fragment.appendChild(buildOnlinePanel(online));
     box.replaceChildren(fragment);
@@ -2143,6 +2416,13 @@ function bindEvents() {
 
     $("#save-btn").addEventListener("click", saveConfig);
     $("#fab-save").addEventListener("click", saveConfig);
+    state.saveButtonInView = true;
+    if ("IntersectionObserver" in window) {
+        new IntersectionObserver(([entry]) => {
+            state.saveButtonInView = entry.isIntersecting;
+            updateSaveUi();
+        }).observe($("#save-btn"));
+    }
     $("#status-btn").addEventListener("click", () => activate("status"));
     $("#conn-pill").addEventListener("click", () => activate("status"));
     $("#status-refresh-btn").addEventListener("click", async () => {

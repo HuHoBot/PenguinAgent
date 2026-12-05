@@ -1,5 +1,7 @@
 package agent.spigot.inventory
 
+import agent.spigot.onlinelist.SkinSources
+
 import org.bukkit.OfflinePlayer
 import org.bukkit.entity.Player
 import java.net.URI

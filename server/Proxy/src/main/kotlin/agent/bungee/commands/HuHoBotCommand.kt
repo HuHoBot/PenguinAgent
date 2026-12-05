@@ -24,6 +24,7 @@ class HuHoBotCommand(private val plugin: HuHoBotBungee) :
             }
 
             "redis" -> executeRedis(sender, args)
+            "manage" -> agent.remote.RemoteManagement.sendTemporaryLink(plugin,args.getOrNull(1)?:"primary") {sender.sendAsync(it)}
             "webpanel" -> WebPanelCommands.webpanel(plugin) { message -> sender.sendAsync(message) }
             "config" -> WebPanelCommands.apply(plugin, args.getOrNull(1)?.trim().orEmpty()) { message ->
                 sender.sendAsync(message)

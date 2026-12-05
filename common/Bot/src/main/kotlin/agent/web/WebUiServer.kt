@@ -98,6 +98,10 @@ object WebUiServer {
     }
 
     private fun handle(exchange: HttpExchange) {
+        exchange.responseHeaders.set("X-Content-Type-Options","nosniff")
+        exchange.responseHeaders.set("X-Frame-Options","DENY")
+        exchange.responseHeaders.set("Referrer-Policy","no-referrer")
+        exchange.responseHeaders.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; media-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         try {
             val path = exchange.requestURI.path
             val method = exchange.requestMethod
@@ -106,10 +110,17 @@ object WebUiServer {
                 path == "/" || path == "/index.html" -> serveResource(exchange, "/webui/index.html", "text/html; charset=utf-8")
                 path == "/app.js" -> serveResource(exchange, "/webui/app.js", "application/javascript; charset=utf-8")
                 path == "/style.css" -> serveResource(exchange, "/webui/style.css", "text/css; charset=utf-8")
+                path == "/manage" && method == "GET" -> serveResource(exchange, "/management/index.html", "text/html; charset=utf-8")
+                path == "/management/app.js" && method == "GET" -> serveResource(exchange, "/management/app.js", "application/javascript; charset=utf-8")
+                path == "/management/style.css" && method == "GET" -> serveResource(exchange, "/management/style.css", "text/css; charset=utf-8")
+                path == "/management/env-bg.png" && method == "GET" -> serveResource(exchange, "/assets/internal/env-bg.png", "image/png")
+                path == "/api/management/state" && method == "GET" -> handleManagementState(exchange)
+                path == "/api/management/rpc" && method == "POST" -> handleManagementRpc(exchange)
                 path == "/api/login" && method == "POST" -> handleLogin(exchange)
                 path == "/api/config" && method == "GET" -> handleGetConfig(exchange)
                 path == "/api/config" && method == "POST" -> handleSaveConfig(exchange)
                 path == "/api/group-config/reset" && method == "POST" -> handleResetGroupConfig(exchange)
+                path == "/api/group-panel/rebuild" && method == "POST" -> handleRebuildGroupPanel(exchange)
                 path == "/api/status" && method == "GET" -> handleStatus(exchange)
                 path == "/api/qr/status" && method == "GET" -> handleQrStatus(exchange)
                 path == "/api/qr/start" && method == "POST" -> handleQrStart(exchange)
@@ -122,6 +133,8 @@ object WebUiServer {
                 path.startsWith("/tts-cache/") -> serveTtsCache(exchange, path.removePrefix("/tts-cache/"))
                 else -> respond(exchange, 404, """{"error":"Not Found"}""")
             }
+        } catch (error: agent.remote.RemoteDenied) {
+            runCatching {respond(exchange,error.code,JSON.toJSONString(mapOf("error" to error.message)))}
         } catch (error: Throwable) {
             try {
                 respond(exchange, 500, JSON.toJSONString(mapOf("error" to (error.message ?: "internal error"))))
@@ -187,6 +200,29 @@ object WebUiServer {
         respond(exchange, 200, JSON.toJSONString(mapOf("token" to token)))
     }
 
+    private fun handleManagementState(exchange: HttpExchange) {
+        if (!authorize(exchange)) return
+        val plugin=BotShared.getPlugin()
+        val payload=mapOf("ok" to true,"server" to mapOf("name" to plugin.getServerName()),"connected" to true,"platform" to plugin.getPlatform(),"version" to plugin.getPluginVersion(),"capabilities" to agent.remote.RemotePolicy.OPERATIONS,"snapshot" to agent.remote.RemoteOperations.status(plugin),"services" to agent.remote.RemoteManagement.status())
+        respond(exchange,200,JSON.toJSONString(payload))
+    }
+
+    private fun handleManagementRpc(exchange: HttpExchange) {
+        if (!authorize(exchange)) return
+        val body=parseBody(exchange)?:return respond(exchange,400,"""{"ok":false,"error":"请求格式不正确"}""")
+        val operation=body.getString("operation").orEmpty()
+        if(operation=="commands.execute" && !body.getBooleanValue("confirm"))return respond(exchange,400,"""{"ok":false,"error":"执行前需要确认"}""")
+        try {
+            val data=agent.remote.RemoteOperations.execute(BotShared.getPlugin(),null,operation,body.getJSONObject("arguments")?:JSONObject())
+            data.remove("backup")
+            respond(exchange,200,JSON.toJSONString(mapOf("ok" to true,"data" to data)))
+        } catch(error: agent.remote.RemoteDenied) {
+            respond(exchange,error.code,JSON.toJSONString(mapOf("ok" to false,"error" to error.message)))
+        } catch(_: Exception) {
+            respond(exchange,503,"""{"ok":false,"error":"服务器未确认操作，请查看实际状态"}""")
+        }
+    }
+
     private fun handleGetConfig(exchange: HttpExchange) {
         if (!authorize(exchange)) return
         val plugin = BotShared.getPlugin()
@@ -200,10 +236,10 @@ object WebUiServer {
         if (group.isNotEmpty()) {
             payload["scope"] = "group"
             payload["groupId"] = group
-            payload["values"] = JSON.toJSON(plugin.getWebUiGroupConfigValues(group))
+            payload["values"] = JSON.toJSON(agent.remote.RemoteOperations.safeValues(plugin.getWebUiGroupConfigValues(group),false))
         } else {
             payload["scope"] = "global"
-            payload["values"] = JSON.toJSON(plugin.getWebUiConfigValues())
+            payload["values"] = JSON.toJSON(agent.remote.RemoteOperations.safeValues(plugin.getWebUiConfigValues(),false))
         }
         respond(exchange, 200, payload.toJSONString())
     }
@@ -220,6 +256,7 @@ object WebUiServer {
         val group = parseQuery(exchange)["group"]?.trim().orEmpty()
         val body = parseBody(exchange) ?: return respond(exchange, 400, """{"error":"bad request"}""")
         val changes = body.getJSONObject("changes") ?: return respond(exchange, 400, """{"error":"changes required"}""")
+        changes.entries.removeAll {it.value==agent.remote.RemoteOperations.MASK}
         val applied = if (group.isNotEmpty()) {
             BotShared.getPlugin().applyWebUiGroupConfigChanges(group, changes)
         } else {
@@ -244,6 +281,17 @@ object WebUiServer {
         else respond(exchange, 500, """{"error":"重置群配置失败"}""")
     }
 
+    /** 删掉并重建某个群的 QQ 指令面板；面板在 QQ 端“卡住”不显示时由管理员手动触发。 */
+    private fun handleRebuildGroupPanel(exchange: HttpExchange) {
+        if (!authorize(exchange)) return
+        val body = parseBody(exchange) ?: return respond(exchange, 400, """{"error":"bad request"}""")
+        val group = body.getString("group")?.trim().orEmpty()
+        if (group.isEmpty()) return respond(exchange, 400, """{"error":"group required"}""")
+        val result = QClient.rebuildGroupPanel(group)
+        if (result.ok) respond(exchange, 200, JSON.toJSONString(mapOf("ok" to true, "message" to result.message)))
+        else respond(exchange, 409, JSON.toJSONString(mapOf("error" to result.message)))
+    }
+
     private fun handleStatus(exchange: HttpExchange) {
         if (!authorize(exchange)) return
         val plugin = BotShared.getPlugin()
@@ -255,6 +303,8 @@ object WebUiServer {
         payload["appId"] = plugin.getBotAppId()
         payload["qqConnected"] = QClient.getStarter() != null
         payload["online"] = plugin.getOnlineList()
+        payload["bridge"] = JSON.toJSON(agent.bridge.BridgeServer.snapshot())
+        payload["bridgeCmdResults"] = JSON.toJSON(agent.web.BridgeEvents.snapshot())
         val groupOpenIds = plugin.getGroupOpenIdList()
         scheduleGroupNameRefresh(plugin)
         payload["groups"] = JSON.toJSON(
@@ -456,7 +506,12 @@ object WebUiServer {
     // ---------------------------------------------------------------- 工具方法
 
     private fun parseBody(exchange: HttpExchange): JSONObject? {
-        val bytes = exchange.requestBody.use { it.readBytes() }
+        val output=java.io.ByteArrayOutputStream()
+        exchange.requestBody.use { input ->
+            val buffer=ByteArray(8192)
+            while(true){val n=input.read(buffer);if(n<0)break;if(output.size()+n>1048576)throw agent.remote.RemoteDenied(413,"提交内容超过安全上限");output.write(buffer,0,n)}
+        }
+        val bytes=output.toByteArray()
         if (bytes.isEmpty()) return null
         return try {
             JSON.parseObject(String(bytes, Charsets.UTF_8)) ?: JSONObject()

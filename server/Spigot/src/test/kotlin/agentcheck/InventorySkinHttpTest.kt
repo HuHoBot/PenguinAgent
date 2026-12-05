@@ -1,7 +1,8 @@
 package agentcheck
 
-import agent.spigot.inventory.SkinFetcher
 import agent.spigot.onlinelist.SkinSources
+
+import agent.spigot.inventory.SkinFetcher
 import com.sun.net.httpserver.HttpServer
 import java.awt.Color
 import java.awt.image.BufferedImage

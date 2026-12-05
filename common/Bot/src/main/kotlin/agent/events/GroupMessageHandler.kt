@@ -287,12 +287,19 @@ class GroupMessageHandler(
 
         // 附件内容
         if (attachmentsJson != null) {
+            val mediaPlugin = agent.provider.BotShared.getPluginOrNull()
+            val mediaConfig = mediaPlugin?.let { agent.ai.MediaPipeline.fromProvider(it) } ?: agent.ai.MediaPipeline.Config()
             for (i in attachmentsJson.indices) {
                 val att = attachmentsJson.getJSONObject(i) ?: continue
                 val contentType = att.getString("content_type") ?: ""
+                val attUrl = att.getString("url")?.takeIf { it.startsWith("https") }
                 when {
                     contentType == "voice" -> {
-                        val asrText = att.getString("asr_refer_text")?.trim()
+                        // 优先用 QQ 自带转写；没有则走 ai.yml media.asr 的语音识别通路
+                        var asrText = att.getString("asr_refer_text")?.trim()
+                        if (asrText.isNullOrEmpty() && attUrl != null) {
+                            asrText = agent.ai.MediaPipeline.transcribe(mediaConfig, attUrl)
+                        }
                         parts.add(if (!asrText.isNullOrEmpty()) "[语音消息] [$asrText]" else "[语音消息]")
                     }
                     contentType == "image/gif" -> {
@@ -302,7 +309,9 @@ class GroupMessageHandler(
                         parts.add("[视频]")
                     }
                     contentType.startsWith("image/") -> {
-                        parts.add("[图片]")
+                        // 模型不支持原生视觉时用 OCR 转文字；失败保留 [图片] 占位
+                        val ocrText = if (attUrl != null) agent.ai.MediaPipeline.ocr(mediaConfig, attUrl) else null
+                        parts.add(if (ocrText != null) "[图片] $ocrText" else "[图片]")
                     }
                     else -> {
                         val filename = att.getString("filename") ?: "文件"

@@ -32,6 +32,9 @@ object CommandMappingStore {
             .filter { it.key.isNotEmpty() && it.value.isNotEmpty() && it.key != it.value }
     }
 
+    /** 测试专用：直接注入映射表（等价 refresh 的结果）。 */
+    internal fun loadForTest(alias: Map<String,String>,rename: Map<String,String>){aliasMap=alias;renameMap=rename}
+
     /**
      * 输入的命令名 → 路由用原名。
      * 返回 null 表示该输入是被切换掉的原名（应提示"已切换为 X"）；
@@ -46,6 +49,11 @@ object CommandMappingStore {
         if (renameMap.containsKey(input0)) return null
         // 输入是映射新名 → 路由到原名
         aliasMap.entries.firstOrNull { it.value == input0 }?.let { return it.key }
+        // 模糊词：输入是某个映射新名的前缀（≥2 字符）且唯一命中 → 路由到该原名
+        if (input0.length >= 2) {
+            val fuzzy = aliasMap.entries.filter { it.value.startsWith(input0) }.map { it.key }
+            if (fuzzy.size == 1) return fuzzy[0]
+        }
         return input0
     }
 
@@ -55,9 +63,9 @@ object CommandMappingStore {
     /** 被切换掉的原名对应的新名（用于提示）。 */
     fun aliasOf(disabledName: String): String? = renameMap[disabledName]
 
-    /** 面板显示名：映射/切换后的名字（原名本身保留时显示映射新名）。 */
+    /** 面板显示名：映射/切换后的名字；同一原名同时配置时切换（rename）优先。 */
     fun displayName(originalName: String): String =
-        aliasMap[originalName] ?: renameMap[originalName] ?: originalName
+        renameMap[originalName] ?: aliasMap[originalName] ?: originalName
 
     /** 原名是否应从面板隐藏（被切换后只显示新名）。 */
     fun isHidden(originalName: String): Boolean =

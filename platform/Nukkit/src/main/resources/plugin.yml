@@ -1,0 +1,16 @@
+name: HuHoBotPenguin
+main: agent.nukkit.HuHoBotNukkit
+version: "2.2.0"
+api: "3.0.0"
+author: MOCG3D
+description: HuHoBot Penguin 原生 Nukkit/PowerNukkitX 版：QQ 群互通 + AI Agent + WebUI
+load: POSTWORLD
+commands:
+  huhobot:
+    description: HuHoBot 管理命令
+    usage: "/huhobot <reload|status>"
+    permission: huhobot.admin
+permissions:
+  huhobot.admin:
+    description: 允许使用 HuHoBot 管理命令
+    default: op

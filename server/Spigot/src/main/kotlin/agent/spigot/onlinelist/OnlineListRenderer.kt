@@ -1,5 +1,11 @@
 package agent.spigot.onlinelist
 
+import agent.text.McTextParser
+import agent.text.TextSegment
+
+
+import agent.monitor.OnlineHistoryStore
+
 import java.awt.*
 import java.awt.geom.RoundRectangle2D
 import java.awt.geom.Path2D

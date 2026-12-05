@@ -26,6 +26,10 @@ java {
     }
 }
 
+kotlin {
+    compilerOptions { freeCompilerArgs.add("-Xjvm-default=all") }
+}
+
 dependencies {
     implementation(kotlin("stdlib"))
 
@@ -48,7 +52,8 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     // Used by both the submodule sources and this module's Kotlin sources.
-    implementation("com.alibaba:fastjson:2.0.66")
+    // JSONObject appears in the public HuHoBot extension/configuration API.
+    api("com.alibaba:fastjson:2.0.66")
 
     // MiniMessage：群→游戏消息支持 <gold>、<#FFAA00> 等新式颜色写法。
     implementation("net.kyori:adventure-text-minimessage:4.17.0")

@@ -1,5 +1,8 @@
 package agent.spigot.onlinelist
 
+import agent.text.McTextParser
+
+
 import org.bukkit.entity.Player
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage

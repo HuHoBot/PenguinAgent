@@ -37,9 +37,9 @@ class AgentApiException(message: String, cause: Throwable? = null) : RuntimeExce
  * 保持一致的实现风格。
  */
 class AgentApiClient(
-    private val baseUrl: String,
-    private val apiKey: String,
-    private val model: String,
+    baseUrl: String,
+    apiKey: String,
+    model: String,
     /** 思考程度档位；留空表示不附加任何思考参数 */
     private val thinkLevel: String = "",
     /** 思考参数名，按模型厂商选择 */
@@ -48,7 +48,21 @@ class AgentApiClient(
     private val maxTokens: Int? = null,
     /** 请求的读超时（秒）。 */
     private val timeoutSeconds: Int = 120,
-    private val extraHeaders: Map<String, String> = emptyMap()) {
+    private val extraHeaders: Map<String, String> = emptyMap(),
+    /**
+     * 接入点链（密钥池 / 降级模型 / 备用 API）；为空时按单个 baseUrl/apiKey/model 构造。
+     * 每次失败按 [AiEndpointChain] 的顺序换下一个尝试，全部失败抛最后一次异常。
+     */
+    chain: AiEndpointChain? = null,
+    /** 额外请求参数（temperature/top_p/frequency_penalty/presence_penalty 与自定义键值）；null/空 = 用默认。 */
+    private val requestParams: com.alibaba.fastjson.JSONObject? = null) {
+
+    private val endpoints: AiEndpointChain = chain ?: AiEndpointChain.single(baseUrl, apiKey, model)
+
+    /** 诊断用：最近一次成功请求使用的 endpoint 描述。 */
+    @Volatile
+    var lastEndpoint: String? = null
+        private set
 
     /**
      * 最近一次调用里"思考参数没能生效"的提示，由 [AgentManager] 取走记日志。
@@ -72,22 +86,42 @@ class AgentApiClient(
      */
     fun chat(messages: List<JSONObject>, tools: JSONArray?): AgentChatResult {
         thinkingWarning = null
-        val body = JSONObject().apply {
-            put("model", model)
-            put("messages", messages)
-            if (tools != null) put("tools", tools)
-            put("temperature", 0.3)
-            if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
+        val attempts = endpoints.attempts()
+        if (attempts.isEmpty()) throw AgentApiException("AI 接口配置不完整：缺少可用的接入点（base-url/api-key/model）")
+        var lastError: AgentApiException? = null
+        for ((index, attempt) in attempts.withIndex()) {
+            val (attemptBaseUrl, attemptKey, attemptModel) = attempt
+            val body = JSONObject().apply {
+                put("model", attemptModel)
+                put("messages", messages)
+                if (tools != null) put("tools", tools)
+                // 采样参数：ai.yml params 配置了就用配置值，否则默认 0.3
+                put("temperature", requestParams?.getDouble("temperature") ?: 0.3)
+                requestParams?.getDouble("top_p")?.let { put("top_p", it) }
+                requestParams?.getDouble("frequency_penalty")?.let { put("frequency_penalty", it) }
+                requestParams?.getDouble("presence_penalty")?.let { put("presence_penalty", it) }
+                requestParams?.getJSONObject("custom")?.forEach { (k, v) -> put(k, v) }
+                if (maxTokens != null && maxTokens > 0) put("max_tokens", maxTokens)
+            }
+            if (thinkLevel.isNotBlank() && thinkParam.isNotBlank()) {
+                thinkingWarning = AgentThinking.applyRequest(body, thinkLevel, thinkParam)
+            }
+            try {
+                val result = buildResult(attemptBaseUrl, attemptKey, body)
+                lastEndpoint = "$attemptBaseUrl · $attemptModel"
+                return result
+            } catch (error: AgentApiException) {
+                lastError = error
+                // 还有候选（密钥/降级模型/备用 API）就继续，全部失败再抛最后一次的错误
+                if (index == attempts.lastIndex) throw error
+            }
         }
-        if (thinkLevel.isNotBlank() && thinkParam.isNotBlank()) {
-            thinkingWarning = AgentThinking.applyRequest(body, thinkLevel, thinkParam)
-        }
-        return buildResult(body)
+        throw lastError ?: AgentApiException("AI 接口调用失败：无可用尝试")
     }
 
     /** 发送请求并解析响应。 */
-    private fun buildResult(body: JSONObject): AgentChatResult {
-        val responseText = post(body.toJSONString())
+    private fun buildResult(baseUrl: String, apiKey: String, body: JSONObject): AgentChatResult {
+        val responseText = post(baseUrl, apiKey, body.toJSONString())
 
         val response = JSON.parseObject(responseText)
         val choices = response.getJSONArray("choices")
@@ -136,7 +170,7 @@ class AgentApiClient(
         }
     }
 
-    private fun post(json: String): String {
+    private fun post(baseUrl: String, apiKey: String, json: String): String {
         val url = baseUrl.trimEnd('/') + "/chat/completions"
         val timeoutMillis = timeoutSeconds.coerceIn(30, 600) * 1000
         val connection = try {
