@@ -20,10 +20,10 @@ class PlayerInfoCardRendererTest {
             store.recordJoin("u-1", "Steve", 24, 0.6, "[VIP]", "战士")
             repeat(7) { store.recordKill("u-1") }
             repeat(3) { store.recordDeath("u-1") }
-            store.recordKillEvent("u-1", "击杀了 Alex（铁剑）")
-            store.recordKillEvent("u-1", "击杀了 Notch（钻石剑 · 锋利 V）")
+            store.recordKillEvent("u-1", "击杀了 Alex · ⚔ 铁剑")
+            store.recordKillEvent("u-1", "击杀了 Notch · ⚔ 钻石剑（锋利 V · 抢夺 III）")
             store.recordDeathEvent("u-1", "被苦力怕炸死")
-            store.recordKillEvent("u-1", "击杀了 Zombie")
+            store.recordKillEvent("u-1", "击杀了 Zombie · ⚔ 下界合金斧")
             store.recordDeathEvent("u-1", "从高处坠落")
             repeat(30) { store.flushPlaytime("u-1", 1800) } // 15 小时
 

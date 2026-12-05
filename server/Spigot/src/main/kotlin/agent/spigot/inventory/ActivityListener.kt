@@ -61,7 +61,15 @@ class ActivityListener(private val store: ActivityStore) : Listener {
         val killer = runCatching { victim.killer }.getOrNull() ?: return
         if (killer != victim) {
             runCatching { store.recordKill(killer.uniqueId.toString()) }
-            runCatching { store.recordKillEvent(killer.uniqueId.toString(), "击杀了 " + victim.name) }
+            val weapon = runCatching {
+                val item = killer.inventory.itemInMainHand
+                val meta = item.itemMeta
+                val name = if (meta?.hasDisplayName() == true)
+                    meta.displayName.toString().replace(Regex("§."), "")
+                else item.type.toString().lowercase().replace('_', ' ')
+                "· ⚔ " + name.ifBlank { item.type.toString() }
+            }.getOrNull().orEmpty()
+            runCatching { store.recordKillEvent(killer.uniqueId.toString(), "击杀了 " + victim.name + " " + weapon) }
         }
     }
 }
