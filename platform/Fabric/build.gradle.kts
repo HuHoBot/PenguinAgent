@@ -12,10 +12,10 @@ repositories {
 }
 
 dependencies {
-    minecraft("com.mojang:minecraft:1.21.1")
-    mappings("net.fabricmc:yarn:1.21.1+build.3:v2")
+    minecraft("com.mojang:minecraft:1.21.8")
+    mappings("net.fabricmc:yarn:1.21.8+build.1:v2")
     modImplementation("net.fabricmc:fabric-loader:0.16.5")
-    implementation(files("../../common/Bot/build/libs/common-Bot-2.2.0.jar"))
+    implementation(files("libs/common-Bot-2.2.0.jar"))
     implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.20")
     modImplementation("net.fabricmc.fabric-api:fabric-api:0.103.0+1.21.1")
 }

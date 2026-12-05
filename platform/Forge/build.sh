@@ -10,30 +10,24 @@ FORGE_MC=${FORGE_MC:-1.21.1}
 FORGE_V=${FORGE_V:-52.0.24}
 
 mkdir -p libs deps
-dl() { # url out
+dl() {
   if [ -f "$2" ] && head -c2 "$2" | grep -q PK; then return 0; fi
   echo "下载 $(basename "$2")..."
   curl -sL --max-time 180 -o "$2" "$1" || { rm -f "$2"; return 1; }
   head -c2 "$2" | grep -q PK || { rm -f "$2"; echo "下载失败: $1"; return 1; }
 }
 
-# universal
 dl "$MV/forge/$FORGE_MC-$FORGE_V/forge-$FORGE_MC-$FORGE_V-universal.jar" "libs/forge-universal.jar"
-
-# fmlcore / javafmllanguage：MC-FV 版式
 for A in fmlcore javafmllanguage; do
   dl "$MV/$A/$FORGE_MC-$FORGE_V/$A-$FORGE_MC-$FORGE_V.jar" "libs/$A.jar" || echo "$A 下载失败（可从已装服务端 libraries/ 手动复制）"
 done
-
-# eventbus：独立版本号，按 Forge 大版本映射
 EB_KNOWN="52.0.24:6.2.7 47.4.29:6.2.33"
 EB=$(echo "$EB_KNOWN" | tr ' ' '\n' | grep "^$FORGE_V:" | cut -d: -f2)
 if [ -z "$EB" ]; then
   EB=$(curl -s --max-time 30 "$MV/eventbus/maven-metadata.xml" | grep -oE "<version>[^<]+</version>" | sed 's/<[^>]*>//g' | sort -V | tail -1)
 fi
-[ -n "$EB" ] && dl "$MV/eventbus/$EB/eventbus-$EB.jar" "libs/eventbus.jar" || echo "eventbus 下载失败（可从已装服务端 libraries/ 手动复制）"
+[ -n "$EB" ] && dl "$MV/eventbus/$EB/eventbus-$EB.jar" "libs/eventbus.jar" || echo "eventbus 下载失败（可手动复制）"
 
-# kotlin-stdlib / slf4j
 [ -f libs/kotlin-stdlib.jar ] || { find ~/.gradle/caches -name 'kotlin-stdlib-2*.jar' 2>/dev/null | head -1 | xargs -I{} cp {} libs/kotlin-stdlib.jar 2>/dev/null; }
 [ -f libs/kotlin-stdlib.jar ] || dl "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.20/kotlin-stdlib-2.2.20.jar" "libs/kotlin-stdlib.jar"
 [ -f libs/slf4j-api.jar ] || { find ~/.gradle/caches -name 'slf4j-api-2*.jar' 2>/dev/null | head -1 | xargs -I{} cp {} libs/slf4j-api.jar 2>/dev/null; }

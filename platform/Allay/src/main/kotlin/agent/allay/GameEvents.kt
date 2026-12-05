@@ -23,6 +23,12 @@ object GameEvents {
         val bot = HuHoBotAllay.instance
         val fmt = bot.getPlayerEventFormat()
         if (!fmt.joinEnabled && !fmt.alwaysForward) return
+        bot.activityStore?.let { store ->
+            runCatching {
+                store.recordJoin(event.getPlayer().getOriginName(), event.getPlayer().getOriginName(), 0, 0.0, "", "")
+                store.sessionBegin(event.getPlayer().getOriginName())
+            }
+        }
         if (QClient.getStarter() != null) QClient.broadcastPlayerJoin(event.getPlayer().getOriginName())
     }
 
@@ -31,6 +37,9 @@ object GameEvents {
         val bot = HuHoBotAllay.instance
         val fmt = bot.getPlayerEventFormat()
         if (!fmt.quitEnabled && !fmt.alwaysForward) return
+        bot.activityStore?.let { store ->
+            runCatching { store.sessionEnd(event.getPlayer().getOriginName()) }
+        }
         if (QClient.getStarter() != null) QClient.broadcastPlayerQuit(event.getPlayer().getOriginName())
     }
 

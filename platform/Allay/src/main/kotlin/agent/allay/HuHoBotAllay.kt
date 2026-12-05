@@ -31,6 +31,11 @@ class HuHoBotAllay : Plugin(), HuHoBot {
     lateinit var configManager: AllayConfigManager
         private set
 
+    /** 玩家统计存储（玩家信息卡片数据源，全端同构）。 */
+    var activityStore: agent.render.ActivityStore? = null
+        private set
+
+
     override fun onEnable() {
         instance = this
         if (System.getProperty("java.awt.headless") == null) {
@@ -43,13 +48,22 @@ class HuHoBotAllay : Plugin(), HuHoBot {
         runCatching { agent.migration.BranchMigration.run(pluginContainer.dataFolder().toFile(), configManager.configFile) { log_info(it) } }
             .onFailure { log_warning("分支迁移跳过: " + (it.message ?: it.javaClass.simpleName)) }
         log_info("HuHoBot Penguin（Allay 原生版）核心 v" + CORE_VERSION + " · 适配 v" + ADAPTER_VERSION + " 正在加载…")
+        // ── 全端通用功能：玩家统计 / 聊天记录 / 每日群报 / 在线历史 ──
+        activityStore = agent.render.ActivityStore(java.io.File(configManager.dataDirectory(), "activity.db")).also { it.start() }
+        agent.chatlog.ChatLogStore.configure(configManager.chatlogKeep())
+        agent.monitor.DailyReportTask.start(this)
+        agent.monitor.OnlineHistoryStore.configure(configManager.dataDirectory().parentFile ?: java.io.File("."))
+
         // 公共运行时：配置、Markdown 模板、WebUI、远程管理、QQ 客户端、OTA 检查
         initializeRuntime()
+        activityStore = agent.render.ActivityStore(
+            java.io.File(configManager.dataDirectory(), "activity.db")).also { it.start() }
         GameEvents.registerAll(this)
         log_info("HuHoBot Penguin（Allay 原生版）已加载；WebUI 端口 " + getWebUiPort())
     }
 
     override fun onDisable() {
+        activityStore?.stop()
         stopBridgeServer()
         shutdownRuntime()
     }
@@ -111,6 +125,35 @@ class HuHoBotAllay : Plugin(), HuHoBot {
         }
         Server.getInstance().sendMessage(msg)
     }
+
+    /* ───────────────── 玩家信息卡片（与 Spigot 端同链路） ───────────────── */
+
+    override fun getPlayerInfoCardImage(playerName: String): ByteArray? = runCatching {
+        val store = activityStore ?: return@runCatching null
+        val pm = Server.getInstance().getPlayerManager()
+        val online = pm.getPlayers().values.firstOrNull { it.getOriginName() == playerName }
+        val uuid = online?.toString() ?: store.findUuidByName(playerName)
+        val skin = online?.let { runCatching { agent.render.DefaultPlayerSkinProvider.defaultSkin() }.getOrNull() }
+            ?: runCatching { agent.render.DefaultPlayerSkinProvider.defaultSkin() }.getOrNull()
+        val model = skin?.let { sk -> runCatching { agent.render.PlayerModelRenderer(180, 360).render(sk) }.getOrNull() }
+        val head = skin?.let { sk ->
+            runCatching {
+                val head0 = sk.image.getSubimage(8, 8, 8, 8)
+                val img = java.awt.image.BufferedImage(54, 54, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                val g = img.createGraphics()
+                g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
+                g.drawImage(head0, 0, 0, 54, 54, null); g.dispose(); img
+            }.getOrNull()
+        }
+        agent.render.PlayerInfoCardRenderer.render(store, agent.render.PlayerInfoCardRenderer.Prepared(
+            playerName = playerName,
+            online = online != null,
+            headImage = head,
+            modelImage = model,
+            worldName = "",
+            fontFamily = null,
+        ))
+    }.getOrNull()
 
     /* ───────────────── SchedulerProvider（tick = 50ms，Allay 20tps） ───────────────── */
 

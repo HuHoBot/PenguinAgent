@@ -51,7 +51,7 @@ object PlayerInfoCardRenderer {
     }
 
     /** 平台侧准备的渲染数据。 */
-    data class Prepared(
+    data class Prepared @JvmOverloads constructor(
         val playerName: String,
         val online: Boolean,
         val headImage: BufferedImage?,

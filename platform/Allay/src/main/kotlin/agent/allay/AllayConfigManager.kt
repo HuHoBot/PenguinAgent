@@ -1,94 +1,88 @@
 package agent.allay
 
-import agent.provider.AdminMode
-import agent.provider.ChatFormat
-import agent.provider.CustomCommandDetail
-import agent.provider.Motd
-import agent.provider.PlayerEventFormat
-import agent.provider.WhiteList
+import agent.config.AgentConfigReader
 import java.io.File
 
 /**
- * Allay 配置管理：config.yml 与 Spigot 版同构（共用同一份全量模板）。
- * 内置两级 key + 简单数组的轻量解析，避免引入额外 YAML 依赖。
+ * Allay 配置管理：继承 [AgentConfigReader]，获得与 Spigot 版完全一致的
+ * 配置语义（含 ai.yml 优先回退与全字段 schema）。轻量 YAML 解析，无第三方依赖。
  */
-class AllayConfigManager(private val plugin: HuHoBotAllay) {
+class AllayConfigManager(private val plugin: HuHoBotAllay) : AgentConfigReader() {
 
     val configFile: File = plugin.pluginContainer.dataFolder().resolve("config.yml").toFile()
     private var props: Map<String, String> = emptyMap()
+    private var aiProps: Map<String, String> = emptyMap()
 
     fun initialize() { reload() }
 
     fun reload() {
-        if (!configFile.exists()) {
-            configFile.parentFile.mkdirs()
-            // 从插件 jar 资源释放全量配置模板
+        ensureFile(configFile)
+        props = parseYaml(configFile)
+        val aiFile = plugin.pluginContainer.dataFolder().resolve("ai.yml").toFile()
+        ensureFile(aiFile)
+        aiProps = parseYaml(aiFile)
+    }
+
+    private fun ensureFile(file: File) {
+        if (!file.exists()) {
+            file.parentFile.mkdirs()
             runCatching {
-                plugin.javaClass.classLoader.getResourceAsStream("config.yml")?.use { input ->
-                    configFile.outputStream().use { input.copyTo(it) }
+                plugin.javaClass.classLoader.getResourceAsStream(file.name)?.use { input ->
+                    file.outputStream().use { input.copyTo(it) }
                 }
             }
         }
-        props = parseYaml(configFile)
     }
 
     private fun get(key: String, def: String): String = props[key] ?: def
-    private fun getBoolean(key: String, def: Boolean): Boolean =
+    private fun getBool(key: String, def: Boolean): Boolean =
         props[key]?.lowercase()?.let { it == "true" || it == "yes" || it == "on" } ?: def
     private fun getInt(key: String, def: Int): Int = props[key]?.toIntOrNull() ?: def
     private fun getList(key: String): List<String> =
         props[key]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
 
-    fun botAppId(): String = get("bot.app-id", "")
-    fun botSecret(): String = get("bot.secret", "")
-    fun botName(): String = get("bot.name", "HuHoBot")
-    fun webUiPort(): Int = getInt("webui-port", 5678)
-    fun webUiBindAddress(): String = get("webui-bind-address", "127.0.0.1")
-    fun groupOpenIds(): List<String> = getList("bot.groups")
+    /* ── AgentConfigReader 基础读取层 ── */
 
-    fun chatFormat(): ChatFormat = ChatFormat(
-        fromGame = get("chat-format.from-game", "[游戏] {name}: {message}"),
-        fromGroup = get("chat-format.from-group", "[QQ] {name}: {message}"),
-        postChat = getBoolean("chat-format.post-chat", true),
-        startWith = get("chat-format.start-with", ""),
-        stripColourCodes = getBoolean("chat-format.strip-colour-codes", true)
-    )
+    override fun rawStr(path: String, def: String): String = get(path, def)
+    override fun rawBool(path: String, def: Boolean): Boolean = getBool(path, def)
+    override fun rawInt(path: String, def: Int): Int = getInt(path, def)
+    override fun rawLong(path: String, def: Long): Long = props[path]?.toLongOrNull() ?: def
+    override fun rawDouble(path: String, def: Double): Double = props[path]?.toDoubleOrNull() ?: def
+    override fun rawStrList(path: String): List<String> = getList(path)
+    override fun rawMapList(path: String): List<Map<*, *>> = emptyList()
+    override fun rawAny(path: String): Any? = props[path]
+    override fun rawAnyList(path: String): List<Any> = getList(path).map { it as Any }
+    override fun rawHas(path: String, ignoreCase: Boolean): Boolean = props.containsKey(path)
+    override fun rawIsList(path: String): Boolean = props[path]?.startsWith("[") == true
+    override fun rawSectionKeys(path: String): List<String> =
+        props.keys.filter { it.startsWith("$path.") }.map { it.removePrefix("$path.").substringBefore('.') }.distinct()
+    override fun rawSectionValues(path: String): Map<String, Any?> =
+        props.filterKeys { it.startsWith("$path.") }.mapKeys { it.key.removePrefix("$path.") }
+    override fun aiStr(path: String, def: String): String = aiProps[path] ?: def
+    override fun aiBool(path: String, def: Boolean): Boolean =
+        aiProps[path]?.lowercase()?.let { it == "true" } ?: def
+    override fun aiInt(path: String, def: Int): Int = aiProps[path]?.toIntOrNull() ?: def
+    override fun aiStrList(path: String): List<String> =
+        aiProps[path]?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+    override fun aiSectionKeys(path: String): List<String> =
+        aiProps.keys.filter { it.startsWith("$path.") }.map { it.removePrefix("$path.").substringBefore('.') }.distinct()
+    override fun aiSectionValues(path: String): Map<String, Any?> =
+        aiProps.filterKeys { it.startsWith("$path.") }.mapKeys { it.key.removePrefix("$path.") }
+    override fun aiHas(path: String): Boolean = aiProps.containsKey(path)
+    override fun cfgWarn(msg: String) { plugin.log_warning(msg) }
+    override fun cfgInfo(msg: String) { plugin.log_info(msg) }
+    override fun fallbackServerPort(): Int = 19132
+    /* ── 对外便捷读取（基础层为 protected） ── */
+    fun dataDirectory(): File = dataDir
+    fun chatlogKeep(): Int = rawInt("chatlog.keep", 300)
+    fun webUiPort(): Int = rawInt("webui-port", 5678)
+    fun webUiBindAddress(): String = rawStr("webui-bind-address", "127.0.0.1")
 
-    fun playerEventFormat(): PlayerEventFormat = PlayerEventFormat(
-        joinEnabled = getBoolean("player-events.join.enabled", true),
-        joinFormat = get("player-events.join.format", "[游戏] {name} 加入了服务器"),
-        quitEnabled = getBoolean("player-events.quit.enabled", true),
-        quitFormat = get("player-events.quit.format", "[游戏] {name} 离开了服务器"),
-        alwaysForward = getBoolean("player-events.always-forward", false),
-        deathEnabled = getBoolean("player-events.death.enabled", true),
-        deathFormat = get("player-events.death.format", "[游戏] {name} {message}"),
-        usePluginMessage = getBoolean("player-events.death.use-plugin-message", false)
-    )
-
-    fun motd(): Motd = Motd(
-        serverIP = get("motd.server-ip", "127.0.0.1"),
-        serverPort = getInt("motd.server-port", 19132),
-        api = get("motd.api", "https://motd.minebbs.com/api/status?ip={ip}&stype=auto"),
-        text = get("motd.text", ""),
-        postImg = getBoolean("motd.post-img", true),
-        useMarkdown = getBoolean("motd.use-markdown", true)
-    )
-
-    fun whiteList(): WhiteList = WhiteList(
-        addCommand = get("binding.whitelist.add-command", "whitelist add {name}"),
-        delCommand = get("binding.whitelist.remove-command", "whitelist remove {name}")
-    )
-
-    fun filterRegexList(): List<String> = getList("filter-regex")
-
-    fun adminMode(): AdminMode = AdminMode.from(get("admin.mode", "both")) ?: AdminMode.BOTH
-
-    fun adminOpenIds(): List<String> = getList("admin.openids")
-
-    fun customCommands(): List<CustomCommandDetail> = emptyList()
+    override val dataDir: File get() = plugin.pluginContainer.dataFolder().resolve("data").toFile()
+    override val changedOnActivation: Set<String> get() = emptySet()
 
     companion object {
-        /** 极简 YAML 解析：任意层级嵌套 + [a, b] 数组；无第三方依赖。 */
+        /** 极简 YAML 解析：任意层级嵌套 + 数组；无第三方依赖。 */
         fun parseYaml(file: File): Map<String, String> {
             val out = mutableMapOf<String, String>()
             if (!file.exists()) return out
@@ -118,5 +112,5 @@ class AllayConfigManager(private val plugin: HuHoBotAllay) {
             }
             return out
         }
-        }
     }
+}

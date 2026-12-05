@@ -30,6 +30,7 @@ public final class HuHoBotForgeMod implements HuHoBot {
     public static final String ADAPTER_VERSION = "1.0.0";
 
     private static HuHoBotForgeMod instance;
+    public agent.render.ActivityStore activityStore;
     private static volatile Object mcServer;
     private ForgeConfigManager configManager;
 
@@ -48,6 +49,12 @@ public final class HuHoBotForgeMod implements HuHoBot {
         }
         configManager = new ForgeConfigManager(this);
         configManager.initialize();
+        // ── 全端通用：玩家统计 / 聊天记录 / 每日群报 / 在线历史 ──
+        activityStore = new agent.render.ActivityStore(new java.io.File(configManager.dataDirectory(), "activity.db"));
+        activityStore.start();
+        agent.chatlog.ChatLogStore.INSTANCE.configure(configManager.chatlogKeep());
+        agent.monitor.DailyReportTask.INSTANCE.start(this);
+        agent.monitor.OnlineHistoryStore.INSTANCE.configure(configManager.dataDirectory().getParentFile());
         log_info("HuHoBot Penguin（Forge 原生版）核心 v" + CORE_VERSION + " · 适配 v" + ADAPTER_VERSION + " 正在加载…");
 
         // 分支迁移
@@ -87,6 +94,35 @@ public final class HuHoBotForgeMod implements HuHoBot {
     public void onQuit(PlayerEvent.PlayerLoggedOutEvent e) {
         GameEvents.onQuit(this, ForgeReflect.entityName(e));
     }
+
+    /* ───────────────── 玩家信息卡片 ───────────────── */
+
+@Override public byte[] getPlayerInfoCardImage(String playerName) {
+        try {
+            agent.render.ActivityStore store = activityStore;
+            if (store == null) return null;
+            String uuid = store.findUuidByName(playerName);
+            if (uuid == null) return null;
+            agent.render.PlayerSkin skin = null;
+            try { skin = agent.render.DefaultPlayerSkinProvider.INSTANCE.defaultSkin(uuid, "1.21"); } catch (Throwable ignored) {}
+            java.awt.image.BufferedImage model = null;
+            if (skin != null) { try { model = new agent.render.PlayerModelRenderer(180, 360).render(skin); } catch (Throwable ignored) {} }
+            java.awt.image.BufferedImage head = null;
+            if (skin != null) { try {
+                java.awt.image.BufferedImage h = skin.getImage().getSubimage(8, 8, 8, 8);
+                head = new java.awt.image.BufferedImage(54, 54, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                java.awt.Graphics2D g = head.createGraphics();
+                g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g.drawImage(h, 0, 0, 54, 54, null); g.dispose();
+            } catch (Throwable ignored) {} }
+            return agent.render.PlayerInfoCardRenderer.INSTANCE.render(store,
+                new agent.render.PlayerInfoCardRenderer.Prepared(playerName, false, head, model));
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private Boolean online(String playerName) { return null; }
 
     /* ───────────────── LoggerProvider ───────────────── */
 

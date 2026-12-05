@@ -1,25 +1,18 @@
 package agent.fabric;
 
-import agent.provider.AdminMode;
-import agent.provider.ChatFormat;
-import agent.provider.Motd;
-import agent.provider.PlayerEventFormat;
-import agent.provider.WhiteList;
-
+import agent.config.AgentConfigReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * Fabric 配置管理：config.yml 与 Spigot 版同构。
- * 轻量 YAML 解析（任意层级嵌套 + 数组），无第三方依赖。
- */
-public final class FabricConfigManager {
+/** Fabric 配置管理：继承 AgentConfigReader，与 Spigot 版配置语义完全一致。 */
+public final class FabricConfigManager extends AgentConfigReader {
     private final HuHoBotFabricMod mod;
     private final File configFile;
     private Map<String, String> props = Map.of();
+    private Map<String, String> aiProps = Map.of();
 
     public FabricConfigManager(HuHoBotFabricMod mod) {
         this.mod = mod;
@@ -29,24 +22,24 @@ public final class FabricConfigManager {
 
     public File getConfigFile() { return configFile; }
 
-    public void initialize() {
-        reload();
-    }
+    public void initialize() { reload(); }
 
     public void reload() {
+        props = parseYaml(ensureResource(configFile, "config.yml"));
+        aiProps = parseYaml(ensureResource(new File(mod.getDataDirectory(), "ai.yml"), "ai.yml"));
+    }
+
+    private File ensureResource(File file, String resource) {
         try {
-            if (!configFile.exists()) {
-                configFile.getParentFile().mkdirs();
-                try (var in = mod.getClass().getClassLoader().getResourceAsStream("config.yml");
-                     var out = Files.newOutputStream(configFile.toPath())) {
+            if (!file.exists()) {
+                file.getParentFile().mkdirs();
+                try (var in = mod.getClass().getClassLoader().getResourceAsStream(resource);
+                     var out = Files.newOutputStream(file.toPath())) {
                     if (in != null) in.transferTo(out);
                 }
-                mod.log_info("已生成默认配置: " + configFile + "（请填写 bot.app-id / bot.secret）");
             }
-            props = parseYaml(configFile);
-        } catch (IOException e) {
-            mod.log_warning("配置读取失败: " + e.getMessage());
-        }
+        } catch (IOException ignored) {}
+        return file;
     }
 
     private String get(String key, String def) { return props.getOrDefault(key, def); }
@@ -54,78 +47,95 @@ public final class FabricConfigManager {
         String v = props.get(key);
         return v == null ? def : v.equalsIgnoreCase("true");
     }
-    private int getInt(String key, int def) {
-        String v = props.get(key);
-        return v == null ? def : parseIntSafe(v, def);
-    }
-    private static int parseIntSafe(String s, int def) {
-        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
-    }
+    private int getInt(String key, int def) { return parseIntSafe(props.get(key), def); }
     private java.util.List<String> getList(String key) {
         String v = props.get(key);
         return v == null ? java.util.List.of() : java.util.Arrays.stream(v.split(",")).map(String::trim).filter(x -> !x.isEmpty()).collect(java.util.stream.Collectors.toList());
     }
+    private static int parseIntSafe(String s, int def) { try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; } }
 
-    public String botAppId() { return get("bot.app-id", ""); }
-    public String botSecret() { return get("bot.secret", ""); }
-    public String botName() { return get("bot.name", "HuHoBot"); }
-    public int webUiPort() { return getInt("webui-port", 5678); }
-    public String webUiBindAddress() { return get("webui-bind-address", "127.0.0.1"); }
-    public java.util.List<String> groupOpenIds() { return getList("bot.groups"); }
+    /* ── 对外便捷读取 ── */
+    public int webUiPort() { try { return getInt("webui-port", 5678); } catch (Exception e) { return 5678; } }
+    public String webUiBindAddress() { try { return get("webui-bind-address", "127.0.0.1"); } catch (Exception e) { return "127.0.0.1"; } }
 
-    public ChatFormat chatFormat() {
-        return new ChatFormat(
-            get("chat-format.from-game", "[游戏] {name}: {message}"),
-            get("chat-format.from-group", "[QQ] {name}: {message}"),
-            getBool("chat-format.post-chat", true),
-            get("chat-format.start-with", ""),
-            getBool("chat-format.strip-colour-codes", true));
+    /* ── AgentConfigReader 基础读取层 ── */
+
+    @Override public String rawStr(String path, String def) { return get(path, def); }
+    @Override public boolean rawBool(String path, boolean def) { return getBool(path, def); }
+    @Override public int rawInt(String path, int def) { return getInt(path, def); }
+    @Override public long rawLong(String path, long def) { String v = props.get(path); try { return v == null ? def : Long.parseLong(v.trim()); } catch (Exception e) { return def; } }
+    @Override public double rawDouble(String path, double def) { String v = props.get(path); try { return v == null ? def : Double.parseDouble(v.trim()); } catch (Exception e) { return def; } }
+    @Override public java.util.List<String> rawStrList(String path) { return getList(path); }
+    @Override public java.util.List<Map<?, ?>> rawMapList(String path) { return java.util.List.of(); }
+    @Override public Object rawAny(String path) { return props.get(path); }
+    @Override public java.util.List<Object> rawAnyList(String path) { return getList(path).stream().map(x -> (Object) x).collect(java.util.stream.Collectors.toList()); }
+    @Override public boolean rawHas(String path, boolean ignoreCase) {
+        if (!ignoreCase) return props.containsKey(path);
+        for (String k : props.keySet()) if (k.equalsIgnoreCase(path)) return true;
+        return false;
     }
-
-    public PlayerEventFormat playerEventFormat() {
-        return new PlayerEventFormat(
-            getBool("player-events.join.enabled", true),
-            get("player-events.join.format", "[游戏] {name} 加入了服务器"),
-            getBool("player-events.quit.enabled", true),
-            get("player-events.quit.format", "[游戏] {name} 离开了服务器"),
-            getBool("player-events.always-forward", false),
-            getBool("player-events.death.enabled", true),
-            get("player-events.death.format", "[游戏] {name} {message}"),
-            getBool("player-events.death.use-plugin-message", false));
+    @Override public boolean rawIsList(String path) { String v = props.get(path); return v != null && v.startsWith("["); }
+    @Override public java.util.List<String> rawSectionKeys(String path) {
+        String prefix = path + ".";
+        return props.keySet().stream().filter(k -> k.startsWith(prefix))
+            .map(k -> k.substring(prefix.length()).split("\\.", 2)[0]).distinct().collect(java.util.stream.Collectors.toList());
     }
-
-    public Motd motd() {
-        return new Motd(
-            get("motd.server-ip", "127.0.0.1"),
-            getInt("motd.server-port", 25565),
-            get("motd.api", "https://motd.minebbs.com/api/status?ip={ip}&stype=auto"),
-            get("motd.text", ""),
-            getBool("motd.post-img", true),
-            getBool("motd.use-markdown", true));
+    @Override public Map<String, Object> rawSectionValues(String path) {
+        String prefix = path + ".";
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : props.entrySet())
+            if (e.getKey().startsWith(prefix)) out.put(e.getKey().substring(prefix.length()), e.getValue());
+        return out;
     }
-
-    public WhiteList whiteList() {
-        return new WhiteList(
-            get("binding.whitelist.add-command", "whitelist add {name}"),
-            get("binding.whitelist.remove-command", "whitelist remove {name}"));
+    @Override public String aiStr(String path, String def) { return aiProps.getOrDefault(path, def); }
+    @Override public boolean aiBool(String path, boolean def) { String v = aiProps.get(path); return v == null ? def : v.equalsIgnoreCase("true"); }
+    @Override public int aiInt(String path, int def) { return parseIntSafe(aiProps.get(path), def); }
+    @Override public java.util.List<String> aiStrList(String path) {
+        String v = aiProps.get(path);
+        return v == null ? java.util.List.of() : java.util.Arrays.stream(v.split(",")).map(String::trim).filter(x -> !x.isEmpty()).collect(java.util.stream.Collectors.toList());
     }
-
-    public java.util.List<String> filterRegexList() { return getList("filter-regex"); }
-    public AdminMode adminMode() { return AdminMode.Companion.from(get("admin.mode", "both")) == null ? AdminMode.BOTH : AdminMode.Companion.from(get("admin.mode", "both")); }
-    public java.util.List<String> adminOpenIds() { return getList("admin.openids"); }
+    @Override public java.util.List<String> aiSectionKeys(String path) {
+        String prefix = path + ".";
+        return aiProps.keySet().stream().filter(k -> k.startsWith(prefix))
+            .map(k -> k.substring(prefix.length()).split("\\.", 2)[0]).distinct().collect(java.util.stream.Collectors.toList());
+    }
+    @Override public Map<String, Object> aiSectionValues(String path) {
+        String prefix = path + ".";
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : aiProps.entrySet())
+            if (e.getKey().startsWith(prefix)) out.put(e.getKey().substring(prefix.length()), e.getValue());
+        return out;
+    }
+    @Override public boolean aiHas(String path) { return aiProps.containsKey(path); }
+    @Override public void cfgWarn(String msg) { mod.log_warning(msg); }
+    @Override public void cfgInfo(String msg) { mod.log_info(msg); }
+    @Override public int fallbackServerPort() { return 25565; }
+    @Override public File getDataDir() { return mod.getDataDirectory().toPath().resolve("data").toFile(); }
+    @Override public java.util.Set<String> getChangedOnActivation() { return java.util.Set.of(); }
 
     /** 极简 YAML 解析（任意层级嵌套 + 数组）。 */
-    public static Map<String, String> parseYaml(File file) throws IOException {
+    public static Map<String, String> parseYaml(File file) {
+        Map<String, String> out = new LinkedHashMap<>();
+        try {
+            return parseYamlChecked(file);
+        } catch (IOException e) {
+            return out;
+        }
+    }
+
+    private static Map<String, String> parseYamlChecked(File file) throws IOException {
         Map<String, String> out = new LinkedHashMap<>();
         if (!file.exists()) return out;
         record Level(int indent, String prefix) {}
         var stack = new java.util.ArrayDeque<Level>();
         stack.push(new Level(-1, ""));
         for (String raw : Files.readAllLines(file.toPath())) {
-            String noComment = raw.contains("#") ? raw.substring(0, raw.indexOf('#')) : raw;
-            if (noComment.isBlank()) continue;
-            int indent = noComment.length() - noComment.stripLeading().length();
-            String trimmed = noComment.trim();
+            String line = raw;
+            int hash = line.indexOf('#');
+            if (hash >= 0) line = line.substring(0, hash);
+            if (line.isBlank()) continue;
+            int indent = line.length() - line.stripLeading().length();
+            String trimmed = line.trim();
             if (trimmed.startsWith("- ")) continue;
             int idx = trimmed.indexOf(':');
             if (idx <= 0) continue;
@@ -133,13 +143,9 @@ public final class FabricConfigManager {
             String parentPrefix = stack.peek().prefix();
             String key = trimmed.substring(0, idx).trim();
             String value = trimmed.substring(idx + 1).trim();
-            if (value.isEmpty()) {
-                stack.push(new Level(indent, parentPrefix + key + "."));
-                continue;
-            }
-            if (value.length() >= 2 && ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith("\"") && value.endsWith("\"")))) {
+            if (value.isEmpty()) { stack.push(new Level(indent, parentPrefix + key + ".")); continue; }
+            if (value.length() >= 2 && ((value.startsWith("'") && value.endsWith("'")) || (value.startsWith("\"") && value.endsWith("\""))))
                 value = value.substring(1, value.length() - 1);
-            }
             out.put(parentPrefix + key, value);
         }
         return out;

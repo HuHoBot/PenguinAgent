@@ -13,10 +13,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Forge 配置管理：config.yml 与 Spigot 版同构；轻量 YAML 解析，无第三方依赖。 */
-public final class ForgeConfigManager {
+public final class ForgeConfigManager extends agent.config.AgentConfigReader {
     private final HuHoBotForgeMod mod;
     private final File configFile;
     private Map<String, String> props = Map.of();
+    private Map<String, String> aiProps = Map.of();
 
     public ForgeConfigManager(HuHoBotForgeMod mod) {
         this.mod = mod;
@@ -38,6 +39,11 @@ public final class ForgeConfigManager {
                 mod.log_info("已生成默认配置: " + configFile + "（请填写 bot.app-id / bot.secret）");
             }
             props = parseYaml(configFile);
+        File aiFile = new File(configFile.getParentFile(), "ai.yml");
+        if (!aiFile.exists() && configFile.exists()) {
+            try { java.nio.file.Files.copy(configFile.toPath(), aiFile.toPath()); } catch (Exception ignored) {}
+        }
+        aiProps = parseYaml(aiFile);
         } catch (IOException e) {
             mod.log_warning("配置读取失败: " + e.getMessage());
         }
@@ -110,6 +116,65 @@ public final class ForgeConfigManager {
         return m == null ? AdminMode.BOTH : m;
     }
     public java.util.List<String> adminOpenIds() { return getList("admin.openids"); }
+
+    /* ── 对外便捷读取 ── */
+    public int chatlogKeep() { return rawInt("chatlog.keep", 300); }
+    public File dataDirectory() { return getDataDir(); }
+
+    /* ── AgentConfigReader 基础读取层 ── */
+
+    @Override public String rawStr(String path, String def) { return get(path, def); }
+    @Override public boolean rawBool(String path, boolean def) { return getBool(path, def); }
+    @Override public int rawInt(String path, int def) { return getInt(path, def); }
+    @Override public long rawLong(String path, long def) { String v = props.get(path); try { return v == null ? def : Long.parseLong(v.trim()); } catch (Exception e) { return def; } }
+    @Override public double rawDouble(String path, double def) { String v = props.get(path); try { return v == null ? def : Double.parseDouble(v.trim()); } catch (Exception e) { return def; } }
+    @Override public java.util.List<String> rawStrList(String path) { return getList(path); }
+    @Override public java.util.List<Map<?, ?>> rawMapList(String path) { return java.util.List.of(); }
+    @Override public Object rawAny(String path) { return props.get(path); }
+    @Override public java.util.List<Object> rawAnyList(String path) { return getList(path).stream().map(x -> (Object) x).collect(java.util.stream.Collectors.toList()); }
+    @Override public boolean rawHas(String path, boolean ignoreCase) {
+        if (!ignoreCase) return props.containsKey(path);
+        for (String k : props.keySet()) if (k.equalsIgnoreCase(path)) return true;
+        return false;
+    }
+    @Override public boolean rawIsList(String path) { String v = props.get(path); return v != null && v.startsWith("["); }
+    @Override public java.util.List<String> rawSectionKeys(String path) {
+        String prefix = path + ".";
+        return props.keySet().stream().filter(k -> k.startsWith(prefix))
+            .map(k -> k.substring(prefix.length()).split("\\.", 2)[0]).distinct().collect(java.util.stream.Collectors.toList());
+    }
+    @Override public Map<String, Object> rawSectionValues(String path) {
+        String prefix = path + ".";
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> e : props.entrySet())
+            if (e.getKey().startsWith(prefix)) out.put(e.getKey().substring(prefix.length()), e.getValue());
+        return out;
+    }
+    @Override public String aiStr(String path, String def) { return aiProps.getOrDefault(path, def); }
+    @Override public boolean aiBool(String path, boolean def) { String v = aiProps.get(path); return v == null ? def : v.equalsIgnoreCase("true"); }
+    @Override public int aiInt(String path, int def) { return parseIntSafe(aiProps.get(path), def); }
+    @Override public java.util.List<String> aiStrList(String path) {
+        String v = aiProps.get(path);
+        return v == null ? java.util.List.of() : java.util.Arrays.stream(v.split(",")).map(String::trim).filter(x -> !x.isEmpty()).collect(java.util.stream.Collectors.toList());
+    }
+    @Override public java.util.List<String> aiSectionKeys(String path) {
+        String prefix = path + ".";
+        return aiProps.keySet().stream().filter(k -> k.startsWith(prefix))
+            .map(k -> k.substring(prefix.length()).split("\\.", 2)[0]).distinct().collect(java.util.stream.Collectors.toList());
+    }
+    @Override public Map<String, Object> aiSectionValues(String path) {
+        String prefix = path + ".";
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> e : aiProps.entrySet())
+            if (e.getKey().startsWith(prefix)) out.put(e.getKey().substring(prefix.length()), e.getValue());
+        return out;
+    }
+    @Override public boolean aiHas(String path) { return aiProps.containsKey(path); }
+    @Override public void cfgWarn(String msg) { mod.log_warning(msg); }
+    @Override public void cfgInfo(String msg) { mod.log_info(msg); }
+    @Override public int fallbackServerPort() { return 25565; }
+    @Override public File getDataDir() { return mod.getDataDirectory().toPath().resolve("data").toFile(); }
+    @Override public java.util.Set<String> getChangedOnActivation() { return java.util.Set.of(); }
 
     /** 极简 YAML 解析（任意层级嵌套 + 数组）。 */
     public static Map<String, String> parseYaml(File file) throws IOException {
