@@ -22,4 +22,7 @@ project(":server-Spigot").projectDir = file("server/Spigot")
 include(":server-Proxy")
 project(":server-Proxy").projectDir = file("server/Proxy")
 
+include(":server-Bootstrap")
+project(":server-Bootstrap").projectDir = file("server/Bootstrap")
+
 rootProject.name = "HuHoBotPenguin"
