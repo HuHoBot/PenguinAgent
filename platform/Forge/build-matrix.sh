@@ -27,10 +27,8 @@ for ENTRY in $LIST; do
   # universal 必需；eventbus/fmlcore/javafmllanguage 版本号随 forge 变，按已有缓存或 metadata 探测
   [ -f "$D/forge-universal.jar" ] || curl -sL --max-time 120 -o "$D/forge-universal.jar" "$MV/forge/$MC-$FV/forge-$MC-$FV-universal.jar"
   for A in javafmllanguage fmlcore; do
-    VV=$(curl -s --max-time 30 "$MV/$A/maven-metadata.xml" | grep -oE "<version>${MC}-${FV}</version>" | head -1 | sed "s/.*<version>\(.*\)<\/version>/\1/")
-    if [ -n "$VV" ] && [ ! -f "$D/$A.jar" ]; then
-      curl -sL --max-time 60 -o "$D/$A.jar" "$MV/net/minecraftforge/$A/$VV/$A-$VV.jar" || true
-    fi
+    VV="$MC-$FV"
+    [ -f "$D/$A.jar" ] || curl -sL --max-time 60 -o "$D/$A.jar" "$MV/$A/$VV/$A-$VV.jar" || true
   done
   # eventbus 版本探测（forge 版本 → eventbus 大版本）
   EB=$(curl -s --max-time 30 "$MV/eventbus/maven-metadata.xml" | grep -oE '<version>[0-9.]+</version>' | sed 's/<[^>]*>//g' | sort -V | tail -1)
@@ -40,7 +38,7 @@ for ENTRY in $LIST; do
   head -c2 "$D/javafmllanguage.jar" 2>/dev/null | grep -q PK || JF_JAR=""
   # 编译验证（反射方案只需 forge 类 + 注解）
   rm -rf build/matrix-classes && mkdir -p build/matrix-classes
-  CP="$D/forge-universal.jar:$D/eventbus.jar:$D/fmlcore.jar:$D/javafmllanguage.jar:$COMMON_JAR"
+  CP="$D/forge-universal.jar:$D/eventbus.jar:$D/fmlcore.jar:$D/javafmllanguage.jar:$D/kotlin-stdlib.jar:$D/slf4j-api.jar:$COMMON_JAR"
   if $JAVA/bin/javac --release 17 -cp "$CP" -d build/matrix-classes $(find src/main/java -name '*.java') 2>build/matrix-err.txt; then
     # 合并运行时
     python3 - "$COMMON_JAR" "../../server/Spigot/build/libs/HuHoBot-Penguin-2.2.0.jar" "build/matrix/HuHoBot-Penguin-Forge-$MC-1.0.0.jar" "$D" <<'PY'
