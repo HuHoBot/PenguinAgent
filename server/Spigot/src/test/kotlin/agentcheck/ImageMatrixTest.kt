@@ -7,7 +7,7 @@ import agent.spigot.onlinelist.OnlineListPlayer
 import agent.spigot.onlinelist.OnlineListRenderer
 import agent.spigot.onlinelist.ServerSnapshot
 import agent.spigot.chatlog.ChatLogRenderer
-import agent.spigot.chatlog.ChatLogStore
+import agent.chatlog.ChatLogStore
 import agent.spigot.manager.FontManager
 import org.bukkit.Material
 import org.bukkit.enchantments.Enchantment

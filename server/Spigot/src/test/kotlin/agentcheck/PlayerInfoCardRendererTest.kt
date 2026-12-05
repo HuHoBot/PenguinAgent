@@ -14,6 +14,10 @@ class PlayerInfoCardRendererTest {
     @Test
     fun rendersCardWithPlaytimeAndEvents() {
         val dir = File("/tmp/pic-test").apply { mkdirs() }
+        // 每次全新库（避免多次运行数据累加导致断言不稳）
+        File(dir, "activity.db").delete()
+        File(dir, "activity.db-wal").delete()
+        File(dir, "activity.db-shm").delete()
         val store = ActivityStore(File(dir, "activity.db"))
         store.start()
         try {
@@ -27,17 +31,20 @@ class PlayerInfoCardRendererTest {
             store.recordDeathEvent("u-1", "从高处坠落")
             repeat(30) { store.flushPlaytime("u-1", 1800) } // 15 小时
 
-            val snap = store.snapshot("u-1")
-            assertNotNull(snap)
-            // 写入是异步单线程的；轮询直到 playtime 可见
+            // 写入是异步单线程的；轮询直到 kills 与 playtime 全部可见
             var tries = 0
+            var snap = store.snapshot("u-1")
             var ps = store.playtimeSnapshot("u-1")
-            while (tries < 200 && ps.first < 54000) { Thread.sleep(50); tries++; ps = store.playtimeSnapshot("u-1") }
+            while (tries < 200 && ((snap?.kills ?: 0) < 7 || ps.first < 54000)) {
+                Thread.sleep(50); tries++
+                snap = store.snapshot("u-1"); ps = store.playtimeSnapshot("u-1")
+            }
+            println("[PIC] kills=${snap?.kills} deaths=${snap?.deaths} playtime total=${ps.first} today=${ps.second} week=${ps.third}")
+            assertNotNull(snap)
             assertEquals(7, snap.kills)
             assertEquals(3, snap.deaths)
-            println("[PIC] playtime total=${ps.first} today=${ps.second} week=${ps.third}")
             assertTrue(ps.first >= 54000, "累计在线时长应 ≥ 15 小时，实际 ${ps.first}s")
-            assertTrue(ps.second > 0 || ps.third > 0 || ps.first > 0, "在线时长三档至少一档非零")
+            assertTrue(snap.recentEvents.size >= 5, "事件历史应至少 5 条")
 
             val png = PlayerInfoCardRenderer.render(store, "Steve")
             assertNotNull(png, "卡片应渲染成功（Bukkit 降级路径）")

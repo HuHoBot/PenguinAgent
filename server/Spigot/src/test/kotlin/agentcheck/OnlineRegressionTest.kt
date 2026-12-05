@@ -1,5 +1,6 @@
 package agentcheck
 
+import agent.monitor.OnlineHistoryStore
 import agent.spigot.onlinelist.*
 import java.awt.Color
 import java.net.URL

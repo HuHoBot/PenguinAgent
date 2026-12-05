@@ -1,5 +1,6 @@
 package agentcheck
 
+import agent.monitor.OnlineHistoryStore
 import agent.spigot.onlinelist.*
 import agent.spigot.manager.ConfigUpgrade
 import agent.update.ReleasePolicy
