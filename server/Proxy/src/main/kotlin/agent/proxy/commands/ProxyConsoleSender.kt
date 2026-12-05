@@ -16,7 +16,7 @@ abstract class ProxyConsoleSender(protected val plugin: HuHoBotProxy) : HExecuti
     override fun getRawString(): String = result
 
     override fun execute(command: String): CompletableFuture<HExecution> {
-        val parsed = CommandUtils.splitCommand(command.removePrefix("/"))
+        val parsed = CommandUtils.INSTANCE.splitCommand(command.removePrefix("/"))
         return if (parsed.serverName == null || isLocalPlatform(parsed.serverName)) {
             executeLocal(parsed.command)
         } else {

@@ -138,8 +138,8 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         performanceWatcher.start()
         // 每日群报（daily-report.enabled 时按设定时间推送）
         agent.spigot.monitor.DailyReportTask.start(this)
-        // 强制 OTA（应急漏洞修补；未配置清单地址时完全静默）
-        otaUpdater.start()
+        // 安全停用旧的无签名强制 OTA：MEU.json 与 sha256 同源，镜像可同时替换两者。
+        // 后续仅由内置公钥验证过的发布策略执行更新；普通手动检查仍可使用。
         // 退群自动解绑（轮询群成员列表，需 QQ 白名单能力）
         agent.ai.GroupMemberVerifier.start()
         agent.tasks.TimedTaskManager.configure(runtimeDataFolder)

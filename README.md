@@ -74,6 +74,18 @@ cd PenguinAgent
 
 构建产物位于 `build/gather-jar/` 目录。
 
+若 GitHub 克隆较慢，也可使用镜像（子模块须单独指定镜像）：
+
+```bash
+git clone https://git.summersun.top/HuHoBot/PenguinAgent.git
+cd PenguinAgent
+git config submodule.deps/qqpd-bot-java.url https://git.summersun.top/HuHoBot/qqpd-bot-java.git
+git submodule update --init --recursive
+./gradlew build
+```
+
+Java 渐进重构现状和后续迁移范围见 [Java 重构说明](docs/java-refactor.md)；当前发布产物仍为 Java/Kotlin 混合项目，并非纯 Java。
+
 ### 3. 安装
 
 将 `HuHoBot-Penguin-2.1.0.jar` 放入服务器 `plugins/` 目录，重启服务器。

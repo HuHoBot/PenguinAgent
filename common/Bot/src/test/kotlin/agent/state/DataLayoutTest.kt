@@ -51,4 +51,67 @@ class DataLayoutTest {
         assertFalse(root.resolve("data/storage.db-wal").exists())
     }
 
+    @Test fun destinationSymlinkCannotRedirectMigrationOutsideData() {
+        val root = Files.createTempDirectory("data-layout-destination-link").toFile()
+        val outside = Files.createTempDirectory("data-layout-external").toFile()
+        outside.resolve("untouched.txt").writeText("keep")
+        root.resolve("groups/legacy/config.yml").apply { parentFile.mkdirs(); writeText("legacy") }
+        root.resolve("data").mkdirs()
+        Files.createSymbolicLink(root.resolve("data/groups").toPath(), outside.toPath())
+
+        DataLayout.migrate(root)
+        assertEquals("legacy", root.resolve("groups/legacy/config.yml").readText())
+        assertEquals("keep", outside.resolve("untouched.txt").readText())
+        assertFalse(outside.resolve("legacy/config.yml").exists())
+    }
+
+    @Test fun sourceSymlinkInDirectoryMergeRemainsInPlace() {
+        val root = Files.createTempDirectory("data-layout-source-link").toFile()
+        val outside = Files.createTempFile("data-layout-external", ".yml").toFile()
+        outside.writeText("external")
+        root.resolve("groups").mkdirs()
+        Files.createSymbolicLink(root.resolve("groups/linked.yml").toPath(), outside.toPath())
+        root.resolve("groups/plain.yml").writeText("move safely")
+        root.resolve("data/groups/existing.yml").apply { parentFile.mkdirs(); writeText("keep") }
+
+        DataLayout.migrate(root)
+        assertTrue(Files.isSymbolicLink(root.resolve("groups/linked.yml").toPath()))
+        assertFalse(root.resolve("data/groups/linked.yml").exists())
+        assertEquals("external", outside.readText())
+        assertEquals("move safely", root.resolve("data/groups/plain.yml").readText())
+        assertEquals("keep", root.resolve("data/groups/existing.yml").readText())
+    }
+
+    @Test fun missingDestinationCannotCarryNestedSourceSymlinkIntoData() {
+        val root = Files.createTempDirectory("data-layout-new-directory").toFile()
+        val outside = Files.createTempFile("data-layout-linked-content", ".yml").toFile()
+        outside.writeText("untouched")
+        root.resolve("groups/legacy/config.yml").apply { parentFile.mkdirs(); writeText("move safely") }
+        val link = root.resolve("groups/legacy/external.yml").toPath()
+        Files.createSymbolicLink(link, outside.toPath())
+        assertFalse(root.resolve("data/groups").exists())
+
+        DataLayout.migrate(root)
+        DataLayout.migrate(root)
+        assertEquals("move safely", root.resolve("data/groups/legacy/config.yml").readText())
+        assertFalse(Files.isSymbolicLink(root.resolve("data/groups/legacy/external.yml").toPath()))
+        assertTrue(Files.isSymbolicLink(link))
+        assertTrue(root.resolve("groups/legacy").isDirectory)
+        assertEquals("untouched", outside.readText())
+    }
+
+    @Test fun looseAddonsHandleUppercaseExtensionsAndSkipEmptyBaseWithoutStopping() {
+        val root = Files.createTempDirectory("data-layout-loose-addons").toFile()
+        val addons = root.resolve("addons").apply { mkdirs() }
+        addons.resolve(".js").writeText("invalid filename")
+        addons.resolve("Foo.JS").writeText("print('valid')")
+        addons.resolve("Later.lua").writeText("print('later')")
+
+        DataLayout.migrate(root)
+        assertEquals("invalid filename", addons.resolve(".js").readText())
+        assertEquals("print('valid')", addons.resolve("Foo/main.js").readText())
+        assertTrue(addons.resolve("Foo/metadata.yaml").readText().contains("entry: main.js"))
+        assertEquals("print('later')", addons.resolve("Later/main.lua").readText())
+        assertFalse(addons.resolve("Foo.JS").isDirectory)
+    }
 }
