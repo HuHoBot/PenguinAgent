@@ -1,5 +1,11 @@
 package agent.spigot.inventory
 
+import agent.render.PlayerModelRenderer
+
+import agent.render.EquipmentAssetResolver
+
+import agent.render.DefaultPlayerSkinProvider
+
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack

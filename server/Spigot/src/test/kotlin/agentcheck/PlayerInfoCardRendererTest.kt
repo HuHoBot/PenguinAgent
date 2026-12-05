@@ -1,7 +1,7 @@
 package agentcheck
 
-import agent.spigot.inventory.ActivityStore
-import agent.spigot.inventory.PlayerInfoCardRenderer
+import agent.render.ActivityStore
+import agent.render.PlayerInfoCardRenderer
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals

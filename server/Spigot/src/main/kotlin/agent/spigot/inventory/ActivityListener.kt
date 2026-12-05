@@ -1,5 +1,7 @@
 package agent.spigot.inventory
 
+import agent.render.ActivityStore
+
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener

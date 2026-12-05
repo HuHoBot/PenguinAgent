@@ -1,5 +1,7 @@
 package agent.spigot.onlinelist
 
+import agent.spigot.onlinelist.SkinPolicy
+
 import agent.monitor.OnlineHistoryStore
 
 import agent.onlinelist.OnlineListHandler

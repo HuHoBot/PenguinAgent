@@ -1,5 +1,7 @@
 package agent.spigot.onlinelist
 
+import agent.spigot.onlinelist.SkinSources
+
 import com.alibaba.fastjson.JSON
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream

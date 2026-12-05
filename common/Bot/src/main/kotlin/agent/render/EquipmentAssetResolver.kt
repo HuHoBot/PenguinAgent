@@ -1,4 +1,4 @@
-package agent.spigot.inventory
+package agent.render
 
 import com.alibaba.fastjson.JSONObject
 import java.awt.RenderingHints

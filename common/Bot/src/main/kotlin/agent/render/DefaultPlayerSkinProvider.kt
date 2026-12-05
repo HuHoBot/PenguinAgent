@@ -1,4 +1,4 @@
-package agent.spigot.inventory
+package agent.render
 
 import java.security.MessageDigest
 import java.util.UUID

@@ -1,10 +1,11 @@
 package agent.spigot.chatlog
 
+
 import agent.monitor.OnlineHistoryStore
 import agent.monitor.DailyReportTask
 import agent.chatlog.ChatLogStore
 import agent.spigot.manager.FontManager
-import agent.spigot.onlinelist.McTextParser
+import agent.text.McTextParser
 import java.awt.AlphaComposite
 import java.awt.BasicStroke
 import java.awt.Color

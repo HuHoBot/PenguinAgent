@@ -1,4 +1,4 @@
-package agent.spigot.inventory
+package agent.render
 
 import java.time.LocalDate
 import java.time.YearMonth

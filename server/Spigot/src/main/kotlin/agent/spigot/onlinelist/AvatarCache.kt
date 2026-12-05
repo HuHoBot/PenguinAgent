@@ -1,5 +1,9 @@
 package agent.spigot.onlinelist
 
+import agent.spigot.onlinelist.SkinDiskCache
+
+import agent.spigot.onlinelist.SkinSources
+
 import java.awt.AlphaComposite
 import java.awt.Graphics2D
 import java.awt.RenderingHints

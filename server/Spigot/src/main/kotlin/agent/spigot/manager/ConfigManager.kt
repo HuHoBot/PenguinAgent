@@ -1,5 +1,10 @@
 package agent.spigot.manager
 
+import agent.text.McTextParser
+
+
+import agent.spigot.onlinelist.SkinSources
+
 import agent.ai.AgentCommandMode
 import agent.ai.AgentPrompts
 import agent.provider.AdminMode
@@ -400,7 +405,7 @@ class ConfigManager(
             c.contains("online-list.render.custom-lines", true) -> "online-list.render.custom-lines"
             else -> "online-list.custom-lines"
         }
-        return c.getStringList(path).filter { agent.spigot.onlinelist.McTextParser.plainText(it).isNotBlank() }.distinct().take(6)
+        return c.getStringList(path).filter { agent.text.McTextParser.plainText(it).isNotBlank() }.distinct().take(6)
     }
 
     fun onlineListSkinSources(): List<Map<String,String>> {

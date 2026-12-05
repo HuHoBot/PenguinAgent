@@ -1,5 +1,8 @@
 package agent.spigot.onlinelist
 
+import agent.text.McTextParser
+
+
 import org.bukkit.entity.Player
 
 /** Separate metadata from the final display name: colours alone do not count as titles/suffixes. */

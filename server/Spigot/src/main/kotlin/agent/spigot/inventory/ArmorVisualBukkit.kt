@@ -1,45 +1,15 @@
 package agent.spigot.inventory
 
-import org.bukkit.inventory.ItemStack
-import org.bukkit.inventory.meta.LeatherArmorMeta
+import agent.render.ArmorEquipmentSet
+import agent.render.ArmorSlot
+import agent.render.ArmorVisualDescriptor
 import java.util.EnumMap
 import java.util.Locale
+import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.LeatherArmorMeta
 
-enum class ArmorSlot { HEAD, CHEST, LEGS, FEET }
-
-data class ArmorVisualDescriptor(
-    val slot: ArmorSlot,
-    val equipmentModelKey: String,
-    val trimPatternKey: String?,
-    val trimMaterialKey: String?,
-    val leatherColor: Int?,
-    val glint: Boolean
-) {
-    fun hasTrim(): Boolean = trimPatternKey != null && trimMaterialKey != null
-    fun hasGlint(): Boolean = glint
-}
-
-class ArmorEquipmentSet private constructor(
-    private val equipment: EnumMap<ArmorSlot, ArmorVisualDescriptor>
-) {
-    fun get(slot: ArmorSlot): ArmorVisualDescriptor? = equipment[slot]
-    fun isEmpty(): Boolean = equipment.isEmpty()
-
-    companion object {
-        @JvmStatic fun empty(): ArmorEquipmentSet = ArmorEquipmentSet(EnumMap(ArmorSlot::class.java))
-
-        @JvmStatic fun from(items: List<ItemStack?>): ArmorEquipmentSet {
-            val equipment = EnumMap<ArmorSlot, ArmorVisualDescriptor>(ArmorSlot::class.java)
-            val slots = arrayOf(ArmorSlot.HEAD, ArmorSlot.CHEST, ArmorSlot.LEGS, ArmorSlot.FEET)
-            slots.forEachIndexed { index, slot ->
-                ArmorVisualResolver.resolve(items.getOrNull(index), slot)?.let { equipment[slot] = it }
-            }
-            return ArmorEquipmentSet(equipment)
-        }
-    }
-}
-
-private object ArmorVisualResolver {
+/** Bukkit ItemStack → 盔甲视觉描述符（平台侧桥接，供渲染链路使用）。 */
+object ArmorVisualResolver {
     private val supported = setOf("leather", "chainmail", "iron", "gold", "diamond", "netherite", "turtle_scute", "copper")
 
     fun resolve(item: ItemStack?, slot: ArmorSlot): ArmorVisualDescriptor? {
@@ -88,4 +58,14 @@ private object ArmorVisualResolver {
         val materialKey = material.javaClass.getMethod("getKey").invoke(material).toString()
         patternKey to materialKey
     }.getOrNull()
+}
+
+
+fun ArmorEquipmentSet.Companion.fromItems(items: List<ItemStack?>): ArmorEquipmentSet {
+    val equipment = EnumMap<ArmorSlot, ArmorVisualDescriptor>(ArmorSlot::class.java)
+    val slots = arrayOf(ArmorSlot.HEAD, ArmorSlot.CHEST, ArmorSlot.LEGS, ArmorSlot.FEET)
+    slots.forEachIndexed { index, slot ->
+        ArmorVisualResolver.resolve(items.getOrNull(index), slot)?.let { equipment[slot] = it }
+    }
+    return fromDescriptors(equipment)
 }

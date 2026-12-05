@@ -1,10 +1,11 @@
 package agentcheck
 
+import agent.spigot.onlinelist.SkinPolicy
+
 import agent.spigot.chatlog.ChatLogRenderer
 import agent.chatlog.ChatLogStore
 import agent.spigot.manager.ServerMode
 import agent.spigot.manager.ServerModeDetector
-import agent.spigot.onlinelist.SkinPolicy
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import javax.imageio.ImageIO

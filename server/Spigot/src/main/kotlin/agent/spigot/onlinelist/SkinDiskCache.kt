@@ -1,5 +1,7 @@
 package agent.spigot.onlinelist
 
+import agent.spigot.onlinelist.SkinDiskCache
+
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption

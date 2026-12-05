@@ -1,7 +1,7 @@
 package agentcheck
 
-import agent.spigot.inventory.ActivityStore
-import agent.spigot.inventory.CalendarGrid
+import agent.render.ActivityStore
+import agent.render.CalendarGrid
 import java.io.File
 import java.nio.file.Files
 import java.sql.DriverManager

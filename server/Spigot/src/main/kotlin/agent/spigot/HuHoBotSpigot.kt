@@ -1,5 +1,15 @@
 package agent.spigot
 
+import agent.render.ArmorEquipmentSet
+import agent.render.PlayerInfoCardRenderer
+import agent.spigot.inventory.fromItems
+
+import agent.spigot.onlinelist.SkinDiskCache
+
+import agent.spigot.onlinelist.SkinPolicy
+
+import agent.render.ActivityStore
+
 import agent.monitor.OnlineHistoryStore
 import agent.monitor.DailyReportTask
 import agent.chatlog.ChatLogStore
@@ -86,7 +96,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     private lateinit var serverNotifyManager: ServerNotifyManager
     private lateinit var offlineInventorySnapshots: OfflineInventorySnapshots
     /** 玩家活跃统计（在线日历/签到/击杀死亡），绑定卡片使用；可空以便降级。 */
-    var activityStore: agent.spigot.inventory.ActivityStore? = null
+    var activityStore: agent.render.ActivityStore? = null
         private set
     private var scriptAddonLoader: ScriptAddonLoader? = null
     private var onlineListManager: OnlineListManager? = null
@@ -168,7 +178,7 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         initializeOnlineListRenderer()
         restartChatLogRenderer()
         offlineInventorySnapshots = OfflineInventorySnapshots(this).also { it.start() }
-        activityStore = agent.spigot.inventory.ActivityStore(File(dataFolder, "data/activity.db")).also { it.start() }
+        activityStore = agent.render.ActivityStore(File(dataFolder, "data/activity.db")).also { it.start() }
         startBridgeServer()
         // 外部变量（PlaceholderAPI）：背包图片文本支持 %...% 变量（复用既有反射接入，在线玩家才解析）
         agent.spigot.inventory.InventoryRenderer.externalVariableResolver = { playerName, text ->
@@ -1294,7 +1304,32 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
     override fun getDailyReportTime(): String = configManager.dailyReportTime()
 
     override fun getPlayerInfoCardImage(playerName: String): ByteArray? =
-        runCatching { agent.spigot.inventory.PlayerInfoCardRenderer.render(activityStore, playerName) }.getOrNull()
+        runCatching {
+            agent.render.PlayerInfoCardRenderer.render(activityStore, agent.render.PlayerInfoCardRenderer.Prepared(
+                playerName = playerName,
+                online = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName) != null }.getOrDefault(false),
+                headImage = runCatching {
+                    val skin = agent.spigot.inventory.SkinFetcher.fetchSkin(playerName = playerName) ?: return@runCatching null
+                    val head = skin.image.getSubimage(8, 8, 8, 8)
+                    val img = java.awt.image.BufferedImage(54, 54, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                    val g = img.createGraphics()
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
+                    g.drawImage(head, 0, 0, 54, 54, null); g.dispose(); img
+                }.getOrNull(),
+                modelImage = runCatching {
+                    val skin = agent.spigot.inventory.SkinFetcher.fetchSkin(playerName = playerName) ?: return@runCatching null
+                    val renderer = agent.render.PlayerModelRenderer(180, 360)
+                    val online = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName) }.getOrNull()
+                    if (online != null) {
+                        val equipment = ArmorEquipmentSet.fromItems(online.equipment?.armorContents?.toList() ?: emptyList())
+                        val assets = agent.render.EquipmentAssetResolver()
+                        runCatching { renderer.render(skin, equipment, assets) }.getOrNull() ?: runCatching { renderer.render(skin) }.getOrNull()
+                    } else runCatching { renderer.render(skin) }.getOrNull()
+                }.getOrNull(),
+                worldName = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName)?.world?.name.orEmpty() }.getOrDefault(""),
+                fontFamily = runCatching { agent.spigot.manager.FontManager.chooseFont("") }.getOrNull(),
+            ))
+        }.getOrNull()
 
     override fun getBindingCardImage(qqUserId: String): ByteArray? {
         if (!configManager.bindingCardEnabled()) return null

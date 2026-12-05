@@ -1,5 +1,7 @@
 package agentcheck
 
+import agent.spigot.onlinelist.SkinSources
+
 import agent.spigot.manager.ConfigUpgrade
 import org.bukkit.configuration.file.YamlConfiguration
 import kotlin.test.*

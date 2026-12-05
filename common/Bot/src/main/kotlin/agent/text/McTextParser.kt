@@ -1,11 +1,12 @@
-package agent.spigot.onlinelist
+package agent.text
 
-import java.awt.Color
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
+
+import java.awt.Color
 
 /** 使用真正的 Adventure MiniMessage；保留嵌套、渐变、HEX、斜体、下划线及换行。 */
 data class TextSegment(val text: String, val color: Color, val bold: Boolean = false,
@@ -44,10 +45,6 @@ object McTextParser {
         }
         return out.toString()
     }
-    fun parse(input: String, defaultColor: Color = Color(35, 47, 65)): List<TextSegment> {
-        val component = runCatching { mini.deserialize(normalise(input)) }.getOrElse { Component.text(input) }
-        return flatten(component, defaultColor)
-    }
     fun flatten(component: Component, defaultColor: Color = Color(35,47,65)): List<TextSegment> {
         val out = mutableListOf<TextSegment>()
         fun walk(c: Component, inherited: Style) {
@@ -62,5 +59,11 @@ object McTextParser {
         }
         walk(component, Style.empty()); return out
     }
+
+    fun parse(input: String, defaultColor: Color = Color(35, 47, 65)): List<TextSegment> {
+        val component = runCatching { mini.deserialize(normalise(input)) }.getOrElse { Component.text(input) }
+        return flatten(component, defaultColor)
+    }
+    
     fun plainText(input: String): String = parse(input).joinToString("") { it.text }
 }

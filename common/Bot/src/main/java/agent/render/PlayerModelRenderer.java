@@ -1,4 +1,4 @@
-package agent.spigot.inventory;
+package agent.render;
 import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Graphics2D;

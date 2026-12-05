@@ -1,5 +1,8 @@
 package agent.spigot.manager
 
+import agent.text.McTextParser
+
+
 import agent.QClient
 import agent.spigot.HuHoBotSpigot
 import org.bukkit.Bukkit
@@ -197,7 +200,7 @@ class ServerNotifyManager(
 
     /** 把配置里的单行文本包装成便于阅读的富文本卡片（标题加粗 + 元信息块）。 */
     private fun formatMessage(raw: String): String {
-        val serverName = agent.spigot.onlinelist.McTextParser.plainText(plugin.getServerName())
+        val serverName = agent.text.McTextParser.plainText(plugin.getServerName())
         val text = raw
             .replace("{server}", serverName)
             .replace("{platform}", plugin.getPlatform())
@@ -217,7 +220,7 @@ class ServerNotifyManager(
             appendLine("$icon **$title**")
             lines.drop(1).forEach { appendLine(it) }
             appendLine("")
-            appendLine("> **服务器**：${agent.spigot.onlinelist.McTextParser.plainText(plugin.getServerName())}")
+            appendLine("> **服务器**：${agent.text.McTextParser.plainText(plugin.getServerName())}")
             appendLine("> **平台**：${plugin.getPlatform()}")
             appendLine("> **时间**：$time")
         }.trim()

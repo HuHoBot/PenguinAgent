@@ -1,4 +1,4 @@
-package agent.spigot.inventory
+package agent.render
 
 import java.io.File
 import java.sql.Connection
@@ -45,7 +45,7 @@ class ActivityStore(private val file: File) {
     private var worker:ExecutorService?=null
     private var installAt:Long=0L
     /** 最近一次启动失败原因（诊断用；生产中启动失败是静默降级）。 */
-    internal var lastStartError:String?=null
+    var lastStartError:String?=null
         private set
 
     @Synchronized fun start(){
@@ -152,7 +152,7 @@ class ActivityStore(private val file: File) {
         }
     }
 
-    internal fun flushPlaytime(uuid: String, seconds: Long) {
+    fun flushPlaytime(uuid: String, seconds: Long) {
         if (seconds <= 0) return
         val day = java.time.LocalDate.now().toString()
         async { c ->

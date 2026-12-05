@@ -1,5 +1,11 @@
 package agent.spigot.inventory
 
+import agent.render.CalendarGrid
+
+import agent.render.PlayerSkin
+
+import agent.render.ActivityStore
+
 import org.bukkit.Bukkit
 import java.awt.AlphaComposite
 import java.awt.BasicStroke

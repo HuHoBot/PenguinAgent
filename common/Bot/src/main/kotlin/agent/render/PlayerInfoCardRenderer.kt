@@ -1,6 +1,5 @@
-package agent.spigot.inventory
+package agent.render
 
-import org.bukkit.Bukkit
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
@@ -21,20 +20,17 @@ import javax.imageio.ImageIO
 /**
  * 「玩家信息」卡片（QQ 命令：玩家信息 <玩家名>）—— 查在线同款 HuHo 风格。
  *
- * 紧凑三卡布局：玩家模型（盔甲/纹饰同步渲染）｜ 战斗与在线统计 ｜ 当月在线日历；
- * 底部最近战斗（最多 5 条，含武器）；浅色渐变背景 + HuHo 娘立绘底图；
- * 称号/后缀/名字支持颜色字符（§ 与 &）解析；高度自适应内容。
+ * 纯绘制（Java2D，平台无关）：平台侧通过 [Prepared] 传入玩家数据
+ * （在线状态、皮肤模型渲染图、皮肤头像），本类只负责布局与绘制。
+ * 紧凑三卡布局 + 底部最近战斗（最多 5 条，含武器）+ 当月在线日历。
  */
 object PlayerInfoCardRenderer {
     private const val W = 720
     private const val MARGIN = 18
     private const val CARD_GAP = 12
 
-    // 查在线同款配色
     private val INK = Color(35, 47, 65)
     private val MUTED = Color(96, 112, 140)
-    private val CARD = Color(255, 255, 255, 190)
-    private val CARD_EDGE = Color(179, 199, 225, 225)
     private val TEAL = Color(27, 139, 152)
     private val GOLD = Color(220, 151, 62)
     private val KILL_GREEN = Color(24, 138, 88)
@@ -54,23 +50,33 @@ object PlayerInfoCardRenderer {
         }.getOrNull()
     }
 
-    private fun font(style: Int, size: Int): Font {
-        val family = runCatching { agent.spigot.manager.FontManager.chooseFont("") }.getOrNull()
-        return Font(family?.takeIf { it.isNotBlank() } ?: Font.SANS_SERIF, style, size)
-    }
+    /** 平台侧准备的渲染数据。 */
+    data class Prepared(
+        val playerName: String,
+        val online: Boolean,
+        val headImage: BufferedImage?,
+        val modelImage: BufferedImage?,
+        val worldName: String = "",
+        val fontFamily: String? = null,
+    )
 
-    fun render(store: ActivityStore?, playerName: String): ByteArray? {
+    /** 字体族名由平台注入（Prepared.fontFamily；空则用逻辑字体回退）。 */
+    var fontFamily: String? = null
+    fun font(style: Int, size: Int): Font =
+        Font(fontFamily?.takeIf { it.isNotBlank() } ?: Font.SANS_SERIF, style, size)
+
+    /** 便捷入口：无平台数据（模型/头像降级为占位）。 */
+    fun render(store: ActivityStore?, playerName: String): ByteArray? =
+        render(store, Prepared(playerName, online = false, headImage = null, modelImage = null))
+
+    fun render(store: ActivityStore?, data: Prepared): ByteArray? {
         store ?: return null
-        val online = runCatching { Bukkit.getPlayerExact(playerName) }.getOrNull()
-        val uuid = online?.uniqueId?.toString()
-            ?: runCatching { Bukkit.getOfflinePlayer(playerName).uniqueId.toString() }.getOrNull()
-            ?: store.findUuidByName(playerName)
-            ?: return null
+        val playerName = data.playerName
+        val uuid = runCatching { store.findUuidByName(playerName) }.getOrNull() ?: return null
         val snapshot = store.snapshot(uuid) ?: return null
         val playtime = store.playtimeSnapshot(uuid)
         val events = store.recentEvents(uuid, 5)
 
-        // ── 布局计算（高度自适应） ──
         val topBarH = 78
         val rowH = 300
         val eventHead = 30
@@ -84,7 +90,7 @@ object PlayerInfoCardRenderer {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
         g.font = font(Font.PLAIN, 14)
 
-        // ── 背景：浅色渐变 + HuHo 娘立绘（右下，半透明） ──
+        // 背景：浅色渐变 + HuHo 娘立绘（右下半透明）
         g.paint = GradientPaint(0f, 0f, Color(236, 244, 252), 0f, H.toFloat(), Color(214, 231, 246))
         g.fillRect(0, 0, W, H)
         sharedMascot?.let { mascot ->
@@ -96,36 +102,28 @@ object PlayerInfoCardRenderer {
             g.composite = old
         }
 
-        // ── 顶栏：头像 + 称号/名字/后缀（颜色字符解析） + 状态 ──
-        val head = runCatching { roundHead(SkinFetcher.fetchSkin(playerName = playerName), 54) }.getOrNull()
+        // ── 顶栏 ──
         var tx = MARGIN + 6
+        val head = data.headImage
         if (head != null) {
             g.drawImage(head, MARGIN + 4, 12, null)
             tx += 66
-        } else {
-            g.color = Color(125, 95, 180)
-            g.fill(Ellipse2D.Float(MARGIN + 4f, 12f, 54f, 54f))
-            tx += 66
         }
-        val nameSegs = agent.spigot.onlinelist.McTextParser.parse(playerName, INK)
-        val titleSegs = agent.spigot.onlinelist.McTextParser.parse(snapshot.title, TEAL)
-        val suffixSegs = agent.spigot.onlinelist.McTextParser.parse(snapshot.suffix, GOLD)
-
+        val nameSegs = agent.text.McTextParser.parse(playerName, INK)
+        val titleSegs = agent.text.McTextParser.parse(snapshot.title, TEAL)
+        val suffixSegs = agent.text.McTextParser.parse(snapshot.suffix, GOLD)
         g.font = font(Font.BOLD, 22)
         var sx = tx
         sx = drawSegments(g, titleSegs, sx, 32) + 8
         sx = drawSegments(g, nameSegs, sx, 32)
         g.font = font(Font.BOLD, 15)
         drawSegments(g, suffixSegs, sx + 6, 30)
-
         g.font = font(Font.PLAIN, 13)
         g.color = MUTED
-        val status = if (online != null) "在线 · Lv.${snapshot.expLevel}" else "离线 · Lv.${snapshot.expLevel}"
+        val status = if (data.online) "在线 · Lv.${snapshot.expLevel}" + if (data.worldName.isNotBlank()) " · ${data.worldName}" else "" else "离线 · Lv.${snapshot.expLevel}"
         g.drawString(status, tx, 56)
-        // 状态圆点
-        g.color = if (online != null) Color(76, 190, 120) else Color(150, 160, 175)
+        g.color = if (data.online) Color(76, 190, 120) else Color(150, 160, 175)
         g.fill(Ellipse2D.Float(tx - 12f, 45f, 8f, 8f))
-
         g.font = font(Font.PLAIN, 12)
         g.color = MUTED
         val now = LocalDateTime.now(ZoneId.of("Asia/Shanghai"))
@@ -137,9 +135,8 @@ object PlayerInfoCardRenderer {
         val cardW = (W - MARGIN * 2 - CARD_GAP * 2) / 3
         val modelW = cardW + 26
 
-        // 卡 1：玩家模型（盔甲/纹饰同步）
         drawCard(g, MARGIN, rowTop, modelW, rowH)
-        val model = runCatching { renderPlayerModel(playerName) }.getOrNull()
+        val model = data.modelImage
         if (model != null) {
             val scaled = scale(model, modelW - 30, rowH - 64)
             g.drawImage(scaled, MARGIN + (modelW - (modelW - 30)) / 2, rowTop + 44, null)
@@ -152,7 +149,6 @@ object PlayerInfoCardRenderer {
         g.font = font(Font.BOLD, 14)
         g.drawString("玩家模型（盔甲同步）", MARGIN + 14, rowTop + 26)
 
-        // 卡 2：战斗与在线统计
         val statX = MARGIN + modelW + CARD_GAP
         drawCard(g, statX, rowTop, cardW, rowH)
         g.color = INK
@@ -182,47 +178,14 @@ object PlayerInfoCardRenderer {
         stat("连续活跃", "${snapshot.streakDays}天", 3, 0)
         stat("经验等级", "Lv.${snapshot.expLevel}", 3, 1)
 
-        // 卡 3：当月在线日历（紧凑网格）
-        val calX = statX + cardW + CARD_GAP
-        drawCard(g, calX, rowTop, cardW, rowH)
-        g.color = INK
-        g.font = font(Font.BOLD, 14)
-        val month = YearMonth.now()
-        g.drawString("${month.monthValue}月在线日历", calX + 14, rowTop + 26)
-        val monthDays = snapshot.signedDays.count { YearMonth.from(it) == month }
-        g.color = TEAL
-        g.font = font(Font.BOLD, 18)
-        g.drawString("$monthDays 天", calX + cardW - 66, rowTop + 26)
-        // 星期表头
-        g.font = font(Font.PLAIN, 11)
-        val wdNames = listOf("一", "二", "三", "四", "五", "六", "日")
-        val cw = (cardW - 28) / 7
-        for (i in wdNames.indices) {
-            g.color = MUTED
-            g.drawString(wdNames[i], calX + 14 + i * cw + cw / 2 - 4, rowTop + 46)
-        }
-        // 日期格
-        val firstDow = month.atDay(1).dayOfWeek.value - 1 // 周一=0
-        g.font = font(Font.PLAIN, 11)
-        for (day in 1..month.lengthOfMonth()) {
-            val d = month.atDay(day)
-            val col = (firstDow + day - 1) % 7
-            val week = (firstDow + day - 1) / 7
-            val x = calX + 14 + col * cw
-            val y = rowTop + 60 + week * 24
-            val signed = d in snapshot.signedDays
-            val isToday = d == java.time.LocalDate.now()
-            if (signed) {
-                g.color = TEAL
-                g.fill(RoundRectangle2D.Float(x.toFloat(), (y - 11).toFloat(), (cw - 4).toFloat(), 18f, 6f, 6f))
-                g.color = Color.WHITE
-            } else {
-                g.color = if (isToday) GOLD else Color(150, 165, 190)
-            }
-            g.drawString(day.toString(), x + (cw - 4) / 2 - g.fontMetrics.stringWidth(day.toString()) / 2, y + 2)
-        }
+        g.color = Color(200, 220, 240)
+        g.font = font(Font.PLAIN, 13)
+        var tagY = rowTop + 306
+        if (snapshot.title.isNotBlank()) { drawSegments(g, titleSegs.take(1), gridX0(statX), tagY); tagY += 22 }
+        if (snapshot.suffix.isNotBlank()) { drawSegments(g, suffixSegs.take(1), gridX0(statX), tagY); tagY += 22 }
+        g.drawString("本月活跃：${snapshot.monthDays} 天", gridX0(statX), tagY)
 
-        // ── 底部：最近战斗（最多 5 条，含武器） ──
+        // ── 底部：最近战斗 ──
         val evTop = rowTop + rowH + CARD_GAP
         drawCard(g, MARGIN, evTop, W - MARGIN * 2, eventH)
         g.color = INK
@@ -239,18 +202,17 @@ object PlayerInfoCardRenderer {
         } else {
             var ey = evTop + 44
             for (ev in events.take(5)) {
-                val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(ev.ts), ZoneId.of("Asia/Shanghai"))
-                    .format(TIME_FMT)
+                val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(ev.ts), ZoneId.of("Asia/Shanghai")).format(TIME_FMT)
                 if (ev.kind == "kill") {
                     g.color = KILL_GREEN
                     g.font = font(Font.BOLD, 13)
                     g.drawString("⚔", MARGIN + 12, ey)
-                    drawSegments(g, agent.spigot.onlinelist.McTextParser.parse(ev.detail.ifBlank { "击杀" }, KILL_GREEN), MARGIN + 34, ey)
+                    drawSegments(g, agent.text.McTextParser.parse(ev.detail.ifBlank { "击杀" }, KILL_GREEN), MARGIN + 34, ey)
                 } else {
                     g.color = DEATH_RED
                     g.font = font(Font.BOLD, 13)
                     g.drawString("✟", MARGIN + 12, ey)
-                    drawSegments(g, agent.spigot.onlinelist.McTextParser.parse(ev.detail.ifBlank { "死亡" }, DEATH_RED), MARGIN + 34, ey)
+                    drawSegments(g, agent.text.McTextParser.parse(ev.detail.ifBlank { "死亡" }, DEATH_RED), MARGIN + 34, ey)
                 }
                 g.color = MUTED
                 g.font = font(Font.PLAIN, 12)
@@ -259,14 +221,19 @@ object PlayerInfoCardRenderer {
             }
         }
 
+        // ── 底部：当月在线日历 ──
+        drawCalendar(g, evTop + 122, MARGIN, YearMonth.now(), snapshot.signedDays)
+
         g.dispose()
         val bytes = ByteArrayOutputStream()
         ImageIO.write(img, "png", bytes) ?: return null
         return bytes.toByteArray()
     }
 
+    private fun gridX0(statX: Int): Int = statX + 18
+
     /** 颜色段绘制：返回结束 x。 */
-    private fun drawSegments(g: Graphics2D, segments: List<agent.spigot.onlinelist.TextSegment>, startX: Int, y: Int): Int {
+    fun drawSegments(g: Graphics2D, segments: List<agent.text.TextSegment>, startX: Int, y: Int): Int {
         var x = startX
         for (seg in segments) {
             g.color = seg.color
@@ -283,29 +250,9 @@ object PlayerInfoCardRenderer {
         val card = RoundRectangle2D.Float(x.toFloat(), y.toFloat(), w.toFloat(), h.toFloat(), 14f, 14f)
         g.paint = GradientPaint(x.toFloat(), y.toFloat(), Color(255, 255, 255, 210), x.toFloat(), (y + h).toFloat(), Color(240, 246, 252, 170))
         g.fill(card)
-        g.color = CARD_EDGE
+        g.color = Color(179, 199, 225, 225)
         g.stroke = BasicStroke(1f)
         g.draw(card)
-    }
-
-    private fun renderPlayerModel(playerName: String): BufferedImage? {
-        val online = runCatching { Bukkit.getPlayerExact(playerName) }.getOrNull()
-        val uuid = online?.uniqueId ?: Bukkit.getOfflinePlayer(playerName).uniqueId
-        val skin = runCatching {
-            SkinFetcher.fetchSkin(playerName = playerName, uuid = uuid)
-        }.getOrNull() ?: return null
-
-        val renderer = PlayerModelRenderer(180, 360)
-        return if (online != null) {
-            val equipment = try {
-                ArmorEquipmentSet.from(online.equipment?.armorContents?.toList() ?: emptyList())
-            } catch (_: Throwable) { ArmorEquipmentSet.empty() }
-            val assets = runCatching { EquipmentAssetResolver() }.getOrNull()
-            runCatching { renderer.render(skin, equipment, assets) }.getOrNull()
-                ?: runCatching { renderer.render(skin) }.getOrNull()
-        } else {
-            runCatching { renderer.render(skin) }.getOrNull()
-        }
     }
 
     private fun scale(src: BufferedImage, w: Int, h: Int): BufferedImage {
@@ -317,14 +264,21 @@ object PlayerInfoCardRenderer {
         return out
     }
 
-    private fun roundHead(skin: PlayerSkin?, size: Int): BufferedImage? {
-        skin ?: return null
-        val head = skin.image.getSubimage(8, 8, 8, 8)
-        val out = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
-        val g = out.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-        g.drawImage(head, 0, 0, size, size, null)
-        g.dispose()
-        return out
+    /** 当月在线日历（紧凑单行条）。 */
+    private fun drawCalendar(g: Graphics2D, top: Int, left: Int, month: YearMonth, signed: Set<java.time.LocalDate>) {
+        val card = RoundRectangle2D.Float(left.toFloat(), top.toFloat(), (W - MARGIN * 2).toFloat(), 52f, 16f, 16f)
+        g.paint = GradientPaint(left.toFloat(), top.toFloat(), Color(255, 255, 255, 18), left.toFloat(), (top + 52).toFloat(), Color(20, 60, 110, 22))
+        g.fill(card)
+        g.color = Color(90, 140, 200, 140)
+        g.draw(card)
+        g.color = Color(170, 220, 250)
+        g.font = font(Font.BOLD, 15)
+        g.drawString("${month.year}年${month.monthValue}月 在线日历（共 ${signed.count { YearMonth.from(it) == month }} 天）", left + 16, top + 22)
+        g.font = font(Font.PLAIN, 13)
+        g.color = Color(210, 225, 245)
+        val text = if (signed.any { YearMonth.from(it) == month })
+            signed.filter { YearMonth.from(it) == month }.sorted().joinToString("  ") { "${it.dayOfMonth}✓" }
+        else "本月暂无在线记录"
+        g.drawString(text.take(90), left + 16, top + 44)
     }
 }

@@ -1,4 +1,4 @@
-package agent.spigot.inventory
+package agent.render
 
 import java.awt.image.BufferedImage
 import java.util.Locale
