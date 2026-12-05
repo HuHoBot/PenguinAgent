@@ -1305,9 +1305,15 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
 
     override fun getPlayerInfoCardImage(playerName: String): ByteArray? =
         runCatching {
-            agent.render.PlayerInfoCardRenderer.render(activityStore, agent.render.PlayerInfoCardRenderer.Prepared(
+            agent.render.PlayerInfoCardRenderer.render(activityStore, buildInfoPrepared(playerName, "玩家信息"))
+        }.getOrNull()
+
+    /** 构建「玩家信息 / 我的绑定」大卡片的渲染输入（头像+模型+环境数据）。 */
+    private fun buildInfoPrepared(playerName: String, headerTitle: String): agent.render.PlayerInfoCardRenderer.Prepared {
+        val onlinePlayer = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName) }.getOrNull()
+        return agent.render.PlayerInfoCardRenderer.Prepared(
                 playerName = playerName,
-                online = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName) != null }.getOrDefault(false),
+                online = onlinePlayer != null,
                 headImage = runCatching {
                     val skin = agent.spigot.inventory.SkinFetcher.fetchSkin(playerName = playerName) ?: return@runCatching null
                     val head = skin.image.getSubimage(8, 8, 8, 8)
@@ -1318,20 +1324,21 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
                 }.getOrNull(),
                 modelImage = runCatching {
                     val skin = agent.spigot.inventory.SkinFetcher.fetchSkin(playerName = playerName) ?: return@runCatching null
-                    val renderer = agent.render.PlayerModelRenderer(180, 360)
-                    val online = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName) }.getOrNull()
-                    if (online != null) {
-                        val equipment = ArmorEquipmentSet.fromItems(online.equipment?.armorContents?.toList() ?: emptyList())
+                    val renderer = agent.render.PlayerModelRenderer(220, 372)
+                    if (onlinePlayer != null) {
+                        val equipment = ArmorEquipmentSet.fromItems(onlinePlayer.equipment?.armorContents?.toList() ?: emptyList())
                         val assets = agent.render.EquipmentAssetResolver()
                         runCatching { renderer.render(skin, equipment, assets) }.getOrNull() ?: runCatching { renderer.render(skin) }.getOrNull()
                     } else runCatching { renderer.render(skin) }.getOrNull()
                 }.getOrNull(),
-                worldName = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName)?.world?.name.orEmpty() }.getOrDefault(""),
-                pingMs = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName)?.ping ?: -1 }.getOrDefault(-1),
+                worldName = onlinePlayer?.world?.name.orEmpty(),
+                pingMs = runCatching { onlinePlayer?.ping ?: -1 }.getOrDefault(-1),
                 permGroup = runCatching { org.bukkit.Bukkit.getScoreboardManager()?.mainScoreboard?.getEntryTeam(playerName)?.name.orEmpty() }.getOrDefault(""),
                 fontFamily = runCatching { agent.spigot.manager.FontManager.chooseFont("") }.getOrNull(),
-            ))
-        }.getOrNull()
+                headerTitle = headerTitle,
+                firstPlayedMs = runCatching { org.bukkit.Bukkit.getOfflinePlayer(playerName).firstPlayed.takeIf { it > 0 } ?: -1L }.getOrDefault(-1L),
+            )
+    }
 
     override fun getBindingCardImage(qqUserId: String): ByteArray? {
         if (!configManager.bindingCardEnabled()) return null
@@ -1339,7 +1346,12 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
         val names = bound.playerNames
         if (names.isEmpty()) return null
         return runCatching {
-            agent.spigot.inventory.BindingCardRenderer.render(this, names, configManager.serverName() + " · 绑定卡片")
+            if (names.size == 1) {
+                // 单绑定：与「玩家信息」同款大卡片，左上标题为「我的绑定」
+                agent.render.PlayerInfoCardRenderer.render(activityStore, buildInfoPrepared(names[0], "我的绑定"))
+            } else {
+                agent.spigot.inventory.BindingCardRenderer.render(this, names, "我的绑定")
+            }
         }.onFailure { log_warning("绑定卡片渲染失败: ${it.message}") }.getOrNull()
     }
     override fun getAgentMemoryMaxItems(): Int = configManager.agentMemoryMaxItems()

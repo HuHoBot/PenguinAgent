@@ -15,7 +15,7 @@ ALL="1.20.1:47.4.29
 1.21.4:54.1.22
 1.21.8:58.1.26"
 LIST=${1:-$ALL}
-COMMON_JAR=../../repo/common/Bot/build/libs/common-Bot-2.2.0.jar
+COMMON_JAR=../../common/Bot/build/libs/common-Bot-2.2.0.jar
 
 mkdir -p build/matrix libs deps
 for ENTRY in $LIST; do
@@ -43,7 +43,7 @@ for ENTRY in $LIST; do
   CP="$D/forge-universal.jar:$D/eventbus.jar:$D/fmlcore.jar:$D/javafmllanguage.jar:$COMMON_JAR"
   if $JAVA/bin/javac --release 17 -cp "$CP" -d build/matrix-classes $(find src/main/java -name '*.java') 2>build/matrix-err.txt; then
     # 合并运行时
-    python3 - "$COMMON_JAR" "../../repo/server/Spigot/build/libs/HuHoBot-Penguin-2.2.0.jar" "build/matrix/HuHoBot-Penguin-Forge-$MC-1.0.0.jar" "$D" <<'PY'
+    python3 - "$COMMON_JAR" "../../server/Spigot/build/libs/HuHoBot-Penguin-2.2.0.jar" "build/matrix/HuHoBot-Penguin-Forge-$MC-1.0.0.jar" "$D" <<'PY'
 import sys, zipfile
 common, shadow, out, dep_dir = sys.argv[1:5]
 EXCLUDE = ("org/bukkit", "io/papermc", "agent/spigot", "dev/roune", "net/kyori", "org/bstats",

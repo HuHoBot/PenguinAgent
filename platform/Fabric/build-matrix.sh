@@ -17,7 +17,7 @@ ALL="1.19.4:0.87.2+1.19.4:1.19.4+build.2
 1.21.8:0.136.1+1.21.8:1.21.8+build.1"
 LIST=${1:-$ALL}
 
-COMMON_JAR=../../repo/common/Bot/build/libs/common-Bot-2.2.0.jar
+COMMON_JAR=../../common/Bot/build/libs/common-Bot-2.2.0.jar
 [ -f "$COMMON_JAR" ] || { echo "先构建 common-Bot: (repo) ./gradlew :common-Bot:jar"; exit 1; }
 
 mkdir -p build/matrix
@@ -42,7 +42,7 @@ PY
   MOD=build/libs/HuHoBot-Penguin-Fabric-1.0.0.jar
   if [ -f "$MOD" ]; then
     # 合并 common-Bot 运行时（从 Spigot shadow 提取非平台类）
-    python3 - "$MOD" "$COMMON_JAR" ../../repo/server/Spigot/build/libs/HuHoBot-Penguin-2.2.0.jar "build/matrix/HuHoBot-Penguin-Fabric-$MC-1.0.0.jar" <<'PY'
+    python3 - "$MOD" "$COMMON_JAR" ../../server/Spigot/build/libs/HuHoBot-Penguin-2.2.0.jar "build/matrix/HuHoBot-Penguin-Fabric-$MC-1.0.0.jar" <<'PY'
 import sys, zipfile
 mod, common, shadow, out = sys.argv[1:5]
 EXCLUDE = ("org/bukkit", "io/papermc", "agent/spigot", "dev/roune", "net/kyori", "org/bstats")

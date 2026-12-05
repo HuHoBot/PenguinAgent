@@ -101,6 +101,9 @@ class ActivityStore(private val file: File) {
             // 9 列 = uuid,name,0,0 + 7 个参数位；ON CONFLICT 只更新资料列，保留累计击杀/死亡。
             c.prepareStatement("INSERT INTO player_stats(uuid,name,kills,deaths,exp_level,exp_progress,title,suffix,updated_at) VALUES(?,?,0,0,?,?,?,?,?) ON CONFLICT(uuid) DO UPDATE SET name=excluded.name,exp_level=excluded.exp_level,exp_progress=excluded.exp_progress,title=excluded.title,suffix=excluded.suffix,updated_at=excluded.updated_at")
                 .use{st->st.setString(1,uuid);st.setString(2,name);st.setInt(3,expLevel);st.setDouble(4,expProgress);st.setString(5,title);st.setString(6,suffix);st.setLong(7,now);st.executeUpdate()}
+            // 首次进服时间：仅当为空时固化（首次加入时刻）
+            c.prepareStatement("UPDATE player_stats SET first_seen=? WHERE uuid=? AND first_seen=0").use{st->
+                st.setLong(1,now);st.setString(2,uuid);st.executeUpdate()}
         }
     }
 
@@ -110,6 +113,9 @@ class ActivityStore(private val file: File) {
         async{c->
             c.prepareStatement("INSERT INTO player_stats(uuid,name,kills,deaths,exp_level,exp_progress,title,suffix,updated_at) VALUES(?,?,0,0,?,?,?,?,?) ON CONFLICT(uuid) DO UPDATE SET name=excluded.name,exp_level=excluded.exp_level,exp_progress=excluded.exp_progress,title=excluded.title,suffix=excluded.suffix,updated_at=excluded.updated_at")
                 .use{st->st.setString(1,uuid);st.setString(2,name);st.setInt(3,expLevel);st.setDouble(4,expProgress);st.setString(5,title);st.setString(6,suffix);st.setLong(7,now);st.executeUpdate()}
+            // 首次进服时间：仅当为空时固化（首次加入时刻）
+            c.prepareStatement("UPDATE player_stats SET first_seen=? WHERE uuid=? AND first_seen=0").use{st->
+                st.setLong(1,now);st.setString(2,uuid);st.executeUpdate()}
         }
     }
 

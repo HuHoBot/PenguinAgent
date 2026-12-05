@@ -179,16 +179,6 @@ public final class PlayerModelRenderer {
         try {
             graphics.setComposite(AlphaComposite.SrcOver);
             graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            graphics.setColor(new Color(0, 0, 0, 82));
-            double outputScale = (double) height / HEIGHT;
-            int shadowWidth = Math.max(1, (int) Math.round(84 * outputScale));
-            int shadowHeight = Math.max(1, (int) Math.round(11 * outputScale));
-            int shadowX = (width - shadowWidth) / 2;
-            int shadowY = Math.min(
-                height - Math.max(1, (int) Math.round(12 * outputScale)),
-                (int) Math.round(fit.bottom + 2 * outputScale)
-            );
-            graphics.fillOval(shadowX, shadowY, shadowWidth, shadowHeight);
             for (ProjectedFace face : fit.faces) {
                 drawFace(graphics, face, FACE_EDGE_BLEED * pixelScale);
             }
