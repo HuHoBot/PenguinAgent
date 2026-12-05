@@ -36,6 +36,20 @@ class PassiveReplyLedgerTest {
             assertEquals(50, results.size)
         } finally { pool.shutdownNow() }
     }
+    @Test fun boundedGroupsAndMessagesEvictOldestWithoutSharingQuotas() {
+        val replies = PassiveReplyLedger(clock = { 0L }, maxGroups = 2, maxMessagesPerGroup = 2)
+        replies.note("old", "m1")
+        replies.note("old", "m2")
+        replies.note("old", "m3")
+        assertNull(replies.take("old", 5, "m1"))
+        assertEquals("m3" to 1, replies.take("old", 5))
+        replies.note("new", "m1")
+        replies.note("newest", "m1")
+        assertNull(replies.take("old", 5))
+        assertEquals("m1" to 1, replies.take("new", 5))
+        assertEquals("m1" to 1, replies.take("newest", 5))
+    }
+
     @Test fun specificRepliesShareBudgetWithUnsolicitedMessagesWithoutCrossGroupLeakage() {
         val replies = PassiveReplyLedger()
         replies.note("g", "a")

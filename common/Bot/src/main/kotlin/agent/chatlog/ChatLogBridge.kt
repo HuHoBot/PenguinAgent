@@ -9,15 +9,3 @@ object ChatLogBridge {
         return try { active.handle(groupOpenId, playerFilter, page, reply) } catch (_: Throwable) { false }
     }
 }
-
-interface ChatLogHandler {
-    fun handle(groupOpenId: String, playerFilter: String?, page: Int, reply: ChatLogReply): Boolean
-}
-
-interface ChatLogReply {
-    fun image(png: ByteArray, caption: String)
-    fun text(message: String)
-    fun busy()
-    fun outOfRange(page: Int, totalPages: Int)
-    fun failed(message: String)
-}

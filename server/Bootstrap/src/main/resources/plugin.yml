@@ -1,0 +1,7 @@
+name: HuHoBotPenguinBootstrap
+version: '${version}'
+main: agent.bootstrap.BootstrapPlugin
+api-version: '1.18'
+folia-supported: true
+load: POSTWORLD
+# Runtime plugin HuHoBotPenguin is downloaded, verified and loaded separately.

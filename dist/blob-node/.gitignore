@@ -1,0 +1,3 @@
+# Local artifact store and manually compiled executables.
+/data/
+/blob-node

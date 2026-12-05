@@ -23,6 +23,7 @@ dependencies {
         exclude(group = "net.md-5", module = "bungeecord-protocol")
     }
     implementation(kotlin("stdlib"))
+    testImplementation(kotlin("test"))
 }
 
 java.toolchain.languageVersion.set(JavaLanguageVersion.of(17))

@@ -43,6 +43,12 @@ bin/
 /nbproject/private/
 /nbbuild/
 /dist/
+# Runtime distribution source (Cloudflare discovery + volunteer blob server) is not build output.
+!/dist/
+/dist/**/node_modules/
+/dist/**/.wrangler/
+/dist/**/coverage/
+/dist/**/bin/
 /nbdist/
 /.nb-gradle/
 

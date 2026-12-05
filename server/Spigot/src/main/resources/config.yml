@@ -626,6 +626,7 @@ commands:
   # 是否启用 QQ「解除锁定」命令。
   解除锁定: true
 # 跨服务器消息桥开关。
+# 安全提示：目前插件消息没有代理身份认证；不可信玩家可伪造跨服广播，建议维持关闭。
 proxy-bridge:
-  # 是否启用「proxy-bridge」功能。
+  # 是否启用「proxy-bridge」功能（在签名与重放保护实现前请勿对公服开启）。
   enabled: false

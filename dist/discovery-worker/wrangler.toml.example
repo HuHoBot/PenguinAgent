@@ -1,0 +1,19 @@
+# Copy to wrangler.toml, then replace database_id with your own D1 database ID.
+# Your own Cloudflare route/custom domain is configured separately in your account.
+name = "penguin-discovery"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+preview_urls = false
+
+# User's verified Worker domain (uncomment only in the owning Cloudflare account):
+# [[routes]]
+# pattern = "mc.api.summersun.top"
+# custom_domain = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "penguin-discovery"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Do NOT put ADMIN_TOKEN here or commit wrangler.toml/.dev.vars.

@@ -1,0 +1,17 @@
+# Fixed metadata endpoint. The envelope must verify against the public key EMBEDDED IN THIS JAR.
+# Publish signed manifest.v1 via git.summersun.top (or a byte-for-byte mirror).
+manifest-url: 'https://git.summersun.top/HuHoBot/PenguinAgent/releases/download/v2.1.0/manifest.v1'
+# Your Cloudflare Worker/Pages custom domain. Worker only supplies UNTRUSTED mirror hints.
+discovery-url: 'https://mc.api.summersun.top/v1/discovery'
+# Highest-priority HTTPS file servers you own, each serving /v1/blobs/sha256/<hash>.
+owner-servers: []
+# Optional HTTPS GitHub accelerator bases (never trusted for hashes):
+github-mirrors: []
+cf-github-proxy: ''
+# DoH uses dns.google (8.8.8.8/8.8.4.4) with TLS, or set a custom HTTPS DoH endpoint.
+dns:
+  mode: system
+  doh-url: 'https://dns.google/dns-query'
+  doh-bootstrap-ips: ['8.8.8.8', '8.8.4.4']
+# Allow the bootstrap to start the verified full plugin after download; disabled for testing.
+auto-enable: true

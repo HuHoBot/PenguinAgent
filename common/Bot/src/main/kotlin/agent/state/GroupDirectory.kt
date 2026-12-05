@@ -1,73 +1,20 @@
 package agent.state
 
-import agent.provider.BotShared
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-
-/**
- * QQ 群 OpenID → 群名称缓存，持久化到插件 data/group-names.dat。
- *
- * 群名称仅用于 WebUI 展示，OpenID 仍是唯一标识；查询失败时保留上次结果。
- */
+/** 保留 Kotlin object 入口；QQ 群名称持久化与缓存逻辑在 Java 中实现。 */
 object GroupDirectory {
-    private const val CACHE_TTL_MILLIS = 30 * 60 * 1000L
+    fun load() = GroupDirectoryEngine.load()
 
-    private data class Entry(val name: String, val fetchedAt: Long)
+    fun save() = GroupDirectoryEngine.save()
 
-    private val entries = ConcurrentHashMap<String, Entry>()
+    fun put(openId: String, name: String) = GroupDirectoryEngine.put(openId, name)
 
-    private fun getDataFile(): File? {
-        val plugin = try { BotShared.getPlugin() } catch (_: Exception) { return null }
-        return plugin.getDataDirectory()?.resolve("group-names.dat")
-    }
+    fun markAdded(openId: String) = GroupDirectoryEngine.markAdded(openId)
 
-    fun load() {
-        val file = getDataFile() ?: return
-        if (!file.exists()) return
-        try {
-            file.readLines(Charsets.UTF_8).forEach { line ->
-                val parts = line.split("\t", limit = 3)
-                if (parts.size == 3) {
-                    entries[parts[0]] = Entry(parts[1], parts[2].toLongOrNull() ?: 0L)
-                }
-            }
-        } catch (_: Exception) {
-        }
-    }
+    fun nameOf(openId: String): String? = GroupDirectoryEngine.nameOf(openId)
 
-    fun save() {
-        val file = getDataFile() ?: return
-        try {
-            file.parentFile?.mkdirs()
-            file.bufferedWriter(Charsets.UTF_8).use { writer ->
-                for ((openId, entry) in entries) {
-                    writer.write("$openId\t${entry.name}\t${entry.fetchedAt}")
-                    writer.newLine()
-                }
-            }
-        } catch (_: Exception) {
-        }
-    }
+    fun snapshot(): Map<String, String> = GroupDirectoryEngine.snapshot()
 
-    fun put(openId: String, name: String) {
-        if (openId.isBlank() || name.isBlank()) return
-        entries[openId] = Entry(name, System.currentTimeMillis())
-    }
+    fun isStale(openId: String): Boolean = GroupDirectoryEngine.isStale(openId)
 
-    /** 新增群时清掉旧名称，等待下次刷新重新获取。 */
-    fun markAdded(openId: String) {
-        entries.remove(openId)
-        save()
-    }
-
-    fun nameOf(openId: String): String? = entries[openId]?.name
-
-    fun snapshot(): Map<String, String> = entries.mapValues { it.value.name }
-
-    fun isStale(openId: String): Boolean {
-        val entry = entries[openId] ?: return true
-        return System.currentTimeMillis() - entry.fetchedAt >= CACHE_TTL_MILLIS
-    }
-
-    fun knownOpenIds(): Set<String> = entries.keys.toSet()
+    fun knownOpenIds(): Set<String> = GroupDirectoryEngine.knownOpenIds()
 }
