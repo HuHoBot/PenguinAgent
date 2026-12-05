@@ -12,10 +12,18 @@ object DefaultPlayerSkinProvider {
     private val skins = ConcurrentHashMap<Int, PlayerSkin>()
 
     fun defaultSkin(uuid: UUID?, bukkitVersion: String): PlayerSkin = skinAt(indexFor(uuid, bukkitVersion))
+    fun defaultSkin(uuid: String?, bukkitVersion: String): PlayerSkin = skinAt(indexFor(uuid, bukkitVersion))
 
     fun defaultSkin(): PlayerSkin = skinAt(WIDE_STEVE_INDEX)
 
     internal fun indexFor(uuid: UUID?, bukkitVersion: String): Int {
+        if (uuid == null) return WIDE_STEVE_INDEX
+        if (usesLegacyDefaults(bukkitVersion)) {
+            return if (uuid.hashCode() and 1 == 0) WIDE_STEVE_INDEX else 0
+        }
+        return Math.floorMod(uuid.hashCode(), SKIN_COUNT)
+    }
+    internal fun indexFor(uuid: String?, bukkitVersion: String): Int {
         if (uuid == null) return WIDE_STEVE_INDEX
         if (usesLegacyDefaults(bukkitVersion)) {
             return if (uuid.hashCode() and 1 == 0) WIDE_STEVE_INDEX else 0
