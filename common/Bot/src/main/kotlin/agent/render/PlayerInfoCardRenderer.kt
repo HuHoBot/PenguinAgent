@@ -1,5 +1,6 @@
 package agent.render
 
+import agent.text.McTextParser
 import java.awt.BasicStroke
 import java.awt.Color
 import java.awt.Font
@@ -11,6 +12,7 @@ import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
@@ -18,14 +20,20 @@ import java.time.format.DateTimeFormatter
 import javax.imageio.ImageIO
 
 /**
- * 「玩家信息」卡片（QQ 命令：玩家信息 <玩家名>）—— 查在线同款 HuHo 风格。
+ * 「玩家信息」卡片（QQ 命令：玩家信息 <玩家名>）。
  *
- * 纯绘制（Java2D，平台无关）：平台侧通过 [Prepared] 传入玩家数据
- * （在线状态、皮肤模型渲染图、皮肤头像），本类只负责布局与绘制。
- * 紧凑三卡布局 + 底部最近战斗（最多 5 条，含武器）+ 当月在线日历。
+ * 布局严格按设计稿：
+ *   ① 左上标题「玩家信息: 名字」          ② 右上当前时间
+ *   ③ 左大卡：头像 | 延迟 / [称号]名字(后缀) / 权限组，下方玩家模型（含穿戴盔甲）+说明小字
+ *   ④ 右大卡：在线日历（含年月日、星期、绿/红/蓝色块、图例、连续/本月/累计天数）
+ *   ⑤ 玩家信息卡：血量(像素心)/经验(图标+进度条)/称号/后缀/权限组/死亡数/击杀玩家数/常用武器/首次进服
+ *   ⑥ 近期击杀/死亡记录（最多 5 条，含武器）
+ *   ⑦ 近期聊天记录（最多 8 条）
+ *   ⑧ 底部居中 powered by
+ * 纯 Java2D 绘制，平台侧通过 [Prepared] 注入数据。
  */
 object PlayerInfoCardRenderer {
-    private const val W = 720
+    private const val W = 760
     private const val MARGIN = 18
     private const val CARD_GAP = 12
 
@@ -35,6 +43,10 @@ object PlayerInfoCardRenderer {
     private val GOLD = Color(220, 151, 62)
     private val KILL_GREEN = Color(24, 138, 88)
     private val DEATH_RED = Color(198, 74, 74)
+    private val DAY_GREEN = Color(126, 217, 87)
+    private val DAY_RED = Color(232, 106, 106)
+    private val DAY_FUTURE = Color(74, 101, 164)
+    private val EXP_ORANGE = Color(230, 180, 60)
     private val TIME_FMT = DateTimeFormatter.ofPattern("MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai"))
 
     private val sharedMascot: BufferedImage? by lazy {
@@ -53,11 +65,14 @@ object PlayerInfoCardRenderer {
     /** 平台侧准备的渲染数据。 */
     data class Prepared @JvmOverloads constructor(
         val playerName: String,
+        val uuid: String? = null,
         val online: Boolean,
         val headImage: BufferedImage?,
         val modelImage: BufferedImage?,
         val worldName: String = "",
         val fontFamily: String? = null,
+        val pingMs: Int = -1,
+        val permGroup: String = "",
     )
 
     /** 字体族名由平台注入（Prepared.fontFamily；空则用逻辑字体回退）。 */
@@ -67,22 +82,27 @@ object PlayerInfoCardRenderer {
 
     /** 便捷入口：无平台数据（模型/头像降级为占位）。 */
     fun render(store: ActivityStore?, playerName: String): ByteArray? =
-        render(store, Prepared(playerName, online = false, headImage = null, modelImage = null))
+        render(store, Prepared(playerName, uuid = null, online = false, headImage = null, modelImage = null))
 
     fun render(store: ActivityStore?, data: Prepared): ByteArray? {
         store ?: return null
         val playerName = data.playerName
-        val uuid = runCatching { store.findUuidByName(playerName) }.getOrNull() ?: return null
+        val uuid = data.uuid ?: runCatching { store.findUuidByName(playerName) }.getOrNull() ?: return null
         val snapshot = store.snapshot(uuid) ?: return null
-        val playtime = store.playtimeSnapshot(uuid)
         val events = store.recentEvents(uuid, 5)
+        val chats = agent.chatlog.ChatLogStore.page(playerName, 1, 8, 200)
+        val topWeapon = snapshot.topWeapon
 
-        val topBarH = 78
-        val rowH = 300
-        val eventHead = 30
+        // ---------- 布局预计算（无重叠） ----------
         val eventRows = events.size.coerceAtMost(5)
-        val eventH = if (events.isEmpty()) 56 else eventHead + eventRows * 22 + 14
-        val H = topBarH + rowH + CARD_GAP + eventH + MARGIN
+        val chatRows = chats.entries.size.coerceAtMost(8)
+        val titleH = 34
+        val mainH = 352          // 左模型卡 / 右日历卡
+        val infoCardH = 138
+        val eventH = 34 + eventRows * 20 + 10
+        val chatH = 34 + chatRows * 20 + 10
+        val footerH = 22
+        val H = MARGIN + titleH + mainH + CARD_GAP + infoCardH + CARD_GAP + eventH + CARD_GAP + chatH + footerH + MARGIN
 
         val img = BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
@@ -90,160 +110,257 @@ object PlayerInfoCardRenderer {
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
         g.font = font(Font.PLAIN, 14)
 
-        // 背景：浅色渐变 + HuHo 娘立绘（右下半透明）
+        // 背景：浅色渐变 + HuHo 娘立绘（右侧半透明，自动排版自动适配）
         g.paint = GradientPaint(0f, 0f, Color(236, 244, 252), 0f, H.toFloat(), Color(214, 231, 246))
         g.fillRect(0, 0, W, H)
         sharedMascot?.let { mascot ->
-            val mh = (H * 0.92f).toInt()
+            val mh = (H * 0.96f).toInt()
             val mw = (mascot.width.toFloat() / mascot.height * mh).toInt()
             val old = g.composite
-            g.composite = java.awt.AlphaComposite.SrcOver.derive(0.22f)
-            g.drawImage(mascot, W - mw + 10, H - mh, mw, mh, null)
+            g.composite = java.awt.AlphaComposite.SrcOver.derive(0.18f)
+            g.drawImage(mascot, W - mw + 14, H - mh, mw, mh, null)
             g.composite = old
         }
 
-        // ── 顶栏 ──
-        var tx = MARGIN + 6
-        val head = data.headImage
-        if (head != null) {
-            g.drawImage(head, MARGIN + 4, 12, null)
-            tx += 66
-        }
-        val nameSegs = agent.text.McTextParser.parse(playerName, INK)
-        val titleSegs = agent.text.McTextParser.parse(snapshot.title, TEAL)
-        val suffixSegs = agent.text.McTextParser.parse(snapshot.suffix, GOLD)
-        g.font = font(Font.BOLD, 22)
-        var sx = tx
-        sx = drawSegments(g, titleSegs, sx, 32) + 8
-        sx = drawSegments(g, nameSegs, sx, 32)
-        g.font = font(Font.BOLD, 15)
-        drawSegments(g, suffixSegs, sx + 6, 30)
-        g.font = font(Font.PLAIN, 13)
-        g.color = MUTED
-        val status = if (data.online) "在线 · Lv.${snapshot.expLevel}" + if (data.worldName.isNotBlank()) " · ${data.worldName}" else "" else "离线 · Lv.${snapshot.expLevel}"
-        g.drawString(status, tx, 56)
-        g.color = if (data.online) Color(76, 190, 120) else Color(150, 160, 175)
-        g.fill(Ellipse2D.Float(tx - 12f, 45f, 8f, 8f))
-        g.font = font(Font.PLAIN, 12)
-        g.color = MUTED
         val now = LocalDateTime.now(ZoneId.of("Asia/Shanghai"))
-        g.drawString(now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")), W - 150, 26)
-        g.drawString("Powered by HuHoBot Penguin", W - 190, 44)
+        var y = MARGIN
 
-        // ── 三卡并排 ──
-        val rowTop = topBarH
-        val cardW = (W - MARGIN * 2 - CARD_GAP * 2) / 3
-        val modelW = cardW + 26
-
-        drawCard(g, MARGIN, rowTop, modelW, rowH)
-        val model = data.modelImage
-        if (model != null) {
-            val scaled = scale(model, modelW - 30, rowH - 64)
-            g.drawImage(scaled, MARGIN + (modelW - (modelW - 30)) / 2, rowTop + 44, null)
-        } else {
-            g.color = MUTED
-            g.font = font(Font.PLAIN, 13)
-            g.drawString("模型渲染不可用", MARGIN + 40, rowTop + rowH / 2)
-        }
+        // ── ① 左上标题「玩家信息: 名字」 ② 右上时间 ──
+        g.font = font(Font.BOLD, 18)
         g.color = INK
-        g.font = font(Font.BOLD, 14)
-        g.drawString("玩家模型（盔甲同步）", MARGIN + 14, rowTop + 26)
-
-        val statX = MARGIN + modelW + CARD_GAP
-        drawCard(g, statX, rowTop, cardW, rowH)
-        g.color = INK
-        g.font = font(Font.BOLD, 14)
-        g.drawString("战斗与在线统计", statX + 14, rowTop + 26)
-
-        fun fmt(sec: Long): String {
-            val h = sec / 3600; val m = (sec % 3600) / 60
-            return if (h > 0) "${h}时${m}分" else "${m}分"
-        }
-        fun stat(label: String, value: String, row: Int, col: Int) {
-            val x = statX + 14 + col * ((cardW - 28) / 2)
-            val y = rowTop + 52 + row * 62
-            g.color = MUTED
-            g.font = font(Font.PLAIN, 12)
-            g.drawString(label, x, y)
-            g.color = TEAL
-            g.font = font(Font.BOLD, 20)
-            g.drawString(value, x, y + 24)
-        }
-        stat("击杀数", snapshot.kills.toString(), 0, 0)
-        stat("死亡数", snapshot.deaths.toString(), 0, 1)
-        stat("累计在线", fmt(playtime.first), 1, 0)
-        stat("今日在线", fmt(playtime.second), 1, 1)
-        stat("本周在线", fmt(playtime.third), 2, 0)
-        stat("累计活跃", "${snapshot.totalDays}天", 2, 1)
-        stat("连续活跃", "${snapshot.streakDays}天", 3, 0)
-        stat("经验等级", "Lv.${snapshot.expLevel}", 3, 1)
-
-        g.color = Color(200, 220, 240)
-        g.font = font(Font.PLAIN, 13)
-        var tagY = rowTop + 306
-        if (snapshot.title.isNotBlank()) { drawSegments(g, titleSegs.take(1), gridX0(statX), tagY); tagY += 22 }
-        if (snapshot.suffix.isNotBlank()) { drawSegments(g, suffixSegs.take(1), gridX0(statX), tagY); tagY += 22 }
-        g.drawString("本月活跃：${snapshot.monthDays} 天", gridX0(statX), tagY)
-
-        // ── 底部：最近战斗 ──
-        val evTop = rowTop + rowH + CARD_GAP
-        drawCard(g, MARGIN, evTop, W - MARGIN * 2, eventH)
-        g.color = INK
-        g.font = font(Font.BOLD, 14)
-        g.drawString("最近战斗", MARGIN + 14, evTop + 22)
+        var tx = MARGIN + 2
+        g.drawString("玩家信息:", tx, y + 18)
+        tx += g.fontMetrics.stringWidth("玩家信息:") + 6
+        drawSegments(g, McTextParser.parse(playerName, INK), tx, y + 18)
         g.font = font(Font.PLAIN, 12)
         g.color = MUTED
-        g.drawString("共 ${snapshot.kills} 击杀 · ${snapshot.deaths} 死亡", W - MARGIN - 170, evTop + 22)
+        g.drawString(now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")), W - MARGIN - 110, y + 18)
+        y += titleH
 
-        if (events.isEmpty()) {
-            g.color = MUTED
-            g.font = font(Font.PLAIN, 13)
-            g.drawString("暂无战斗记录（安装本版本后随战斗自动累计）", MARGIN + 14, evTop + 48)
+        // ── ③④ 主区两卡 ──
+        val rowTop = y
+        val leftW = (W - MARGIN * 2 - CARD_GAP) / 2
+        val rightW = W - MARGIN * 2 - CARD_GAP - leftW
+
+        // ③ 左大卡：头像 + 延迟/称号/名字/权限组 + 模型
+        drawCard(g, MARGIN, rowTop, leftW, mainH)
+        val headSize = 52
+        var hx = MARGIN + 14
+        val hy = rowTop + 14
+        data.headImage?.let { g.drawImage(it, hx, hy, headSize, headSize, null) }
+            ?: run { g.color = Color(226, 234, 244); g.fill(RoundRectangle2D.Float(hx.toFloat(), hy.toFloat(), headSize.toFloat(), headSize.toFloat(), 8f, 8f)) }
+        hx += headSize + 12
+        // 延迟
+        g.font = font(Font.PLAIN, 12); g.color = MUTED
+        g.drawString(if (data.pingMs >= 0) "延迟: ${data.pingMs}ms" else "延迟: -", hx, hy + 12)
+        // [称号] 名字(后缀)
+        var sy = hy + 32
+        g.font = font(Font.BOLD, 16)
+        var sx = hx
+        if (snapshot.title.isNotBlank()) {
+            sx = drawSegments(g, McTextParser.parse("[${snapshot.title}]", TEAL), sx, sy) + 2
+        }
+        sx = drawSegments(g, McTextParser.parse(playerName, INK), sx, sy)
+        if (snapshot.suffix.isNotBlank()) {
+            drawSegments(g, McTextParser.parse("(${snapshot.suffix})", GOLD), sx + 3, sy)
+        }
+        // 权限组
+        g.font = font(Font.PLAIN, 12); g.color = MUTED
+        g.drawString("权限组: " + data.permGroup.ifBlank { "默认" }, hx, sy + 18)
+        // 在线状态点
+        g.color = if (data.online) Color(76, 190, 120) else Color(150, 160, 175)
+        g.fill(Ellipse2D.Float((hx - 10).toFloat(), (sy + 11).toFloat(), 7f, 7f))
+
+        // 模型（平台传入优先 → 默认皮肤生成，保证可用）
+        val modelTop = rowTop + headSize + 22
+        val modelH = mainH - headSize - 46
+        var model = data.modelImage
+        if (model == null) {
+            model = runCatching {
+                val skin = runCatching { DefaultPlayerSkinProvider.defaultSkin(uuid, "1.21") }
+                    .getOrElse { DefaultPlayerSkinProvider.defaultSkin() }
+                PlayerModelRenderer(modelH - 30, modelH).render(skin)
+            }.getOrNull()
+        }
+        if (model != null) {
+            val scaled = scale(model, leftW - 56, modelH)
+            g.drawImage(scaled, MARGIN + (leftW - (leftW - 56)) / 2, modelTop, null)
         } else {
-            var ey = evTop + 44
+            g.color = MUTED; g.font = font(Font.PLAIN, 13)
+            g.drawString("模型渲染不可用", MARGIN + leftW / 2 - 44, modelTop + modelH / 2)
+        }
+        g.color = Color(96, 112, 140); g.font = font(Font.PLAIN, 11)
+        g.drawString("通过多种来源获取玩家的皮肤来显示其头像和生成皮肤模型", MARGIN + 14, rowTop + mainH - 10)
+
+        // ④ 右大卡：在线日历
+        val calX = MARGIN + leftW + CARD_GAP
+        drawCard(g, calX, rowTop, rightW, mainH)
+        val month = YearMonth.now()
+        g.color = INK; g.font = font(Font.BOLD, 17)
+        g.drawString("在线日历", calX + 16, rowTop + 32)
+        g.font = font(Font.BOLD, 14); g.color = TEAL
+        g.drawString("${month.year}年${month.monthValue}月", calX + rightW - 108, rowTop + 32)
+        // 图例（右侧竖排）
+        g.font = font(Font.PLAIN, 11); g.color = MUTED
+        val legendX = calX + rightW - 96
+        val legend = listOf(
+            DAY_GREEN to "当天上线过服务器",
+            DAY_RED to "当天未上线过服务器",
+            DAY_FUTURE to "没到时间",
+        )
+        legend.forEachIndexed { i, (c, t) ->
+            g.color = c
+            g.fill(RoundRectangle2D.Float(legendX.toFloat(), (rowTop + 52 + i * 17).toFloat(), 12f, 12f, 4f, 4f))
+            g.color = MUTED
+            g.drawString(t, legendX + 17, rowTop + 62 + i * 17)
+        }
+        // 星期表头（一~日）
+        val wdNames = listOf("一", "二", "三", "四", "五", "六", "日")
+        val gridLeft = calX + 16
+        val gridW = rightW - 32 - 104
+        val cw = gridW / 7
+        g.font = font(Font.PLAIN, 12)
+        for (i in wdNames.indices) {
+            g.color = MUTED
+            val t = wdNames[i]
+            g.drawString(t, gridLeft + i * cw + cw / 2 - g.fontMetrics.stringWidth(t) / 2, rowTop + 58)
+        }
+        // 日块：绿=上线过 红=未上线(含今天还没上) 蓝=没到时间
+        val firstDow = month.atDay(1).dayOfWeek.value - 1
+        val today = LocalDate.now()
+        g.font = font(Font.PLAIN, 12)
+        for (day in 1..month.lengthOfMonth()) {
+            val d = month.atDay(day)
+            val col = (firstDow + day - 1) % 7
+            val week = (firstDow + day - 1) / 7
+            val x = gridLeft + col * cw
+            val yy = rowTop + 70 + week * 26
+            g.color = when {
+                d in snapshot.signedDays -> DAY_GREEN
+                d.isAfter(today) -> DAY_FUTURE
+                else -> DAY_RED
+            }
+            g.fill(RoundRectangle2D.Float(x.toFloat(), (yy - 13).toFloat(), (cw - 5).toFloat(), 20f, 8f, 8f))
+            g.color = Color.WHITE
+            val t = day.toString()
+            g.drawString(t, x + (cw - 5) / 2 - g.fontMetrics.stringWidth(t) / 2, yy + 3)
+        }
+        // 日历底部：连续/本月/累计
+        val monthDays = snapshot.signedDays.count { YearMonth.from(it) == month }
+        g.font = font(Font.PLAIN, 12); g.color = INK
+        val weeksUsed = (firstDow + month.lengthOfMonth() - 1) / 7 + 1
+        val statsY = rowTop + 70 + weeksUsed * 26 + 8
+        g.drawString("连续在线天数: ${snapshot.streakDays}", calX + 16, statsY)
+        g.drawString("本月在线天数: $monthDays", calX + 16, statsY + 18)
+        g.drawString("累计在线天数: ${snapshot.totalDays}", calX + rightW - 128, statsY + 18)
+
+        y = rowTop + mainH + CARD_GAP
+
+        // ── ⑤ 玩家信息卡 ──
+        drawCard(g, MARGIN, y, W - MARGIN * 2, infoCardH)
+        g.color = INK; g.font = font(Font.BOLD, 15)
+        g.drawString("玩家信息", MARGIN + 16, y + 24)
+        val col1 = MARGIN + 16
+        val col2 = MARGIN + (W - MARGIN * 2) / 3 + 20
+        val col3 = MARGIN + (W - MARGIN * 2) * 2 / 3 + 16
+        // 行1：血量(像素心) | 经验(图标+进度条) | 首次进服
+        var iy = y + 48
+        g.font = font(Font.PLAIN, 13)
+        g.color = DEATH_RED; g.font = font(Font.BOLD, 14)
+        g.drawString("❤", col1, iy)
+        g.color = INK; g.font = font(Font.PLAIN, 13)
+        g.drawString("血量: ${snapshot.health.toInt()}/${snapshot.maxHealth.toInt()}", col1 + 16, iy)
+        g.color = EXP_ORANGE; g.font = font(Font.BOLD, 13)
+        g.drawString("✦", col2, iy)
+        g.color = INK; g.font = font(Font.PLAIN, 13)
+        g.drawString("经验值: Lv.${snapshot.expLevel}", col2 + 14, iy)
+        val expPct = snapshot.expProgress.coerceIn(0.0, 1.0)
+        val barX = col2 + 14 + g.fontMetrics.stringWidth("经验值: Lv.${snapshot.expLevel}") + 8
+        val barW = col3 - barX - 24
+        g.color = Color(210, 220, 235)
+        g.fill(RoundRectangle2D.Float(barX.toFloat(), (iy - 9).toFloat(), barW.toFloat(), 9f, 5f, 5f))
+        g.color = EXP_ORANGE
+        g.fill(RoundRectangle2D.Float(barX.toFloat(), (iy - 9).toFloat(), (barW * expPct).toFloat(), 9f, 5f, 5f))
+        g.color = MUTED; g.font = font(Font.PLAIN, 11)
+        g.drawString("${(expPct * 100).toInt()}%", barX + barW + 6, iy)
+        g.color = INK; g.font = font(Font.PLAIN, 13)
+        g.drawString("首次进入服务器时间: " + (if (snapshot.firstSeen > 0)
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(snapshot.firstSeen), ZoneId.of("Asia/Shanghai"))
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")) else "未知"), col3, iy)
+        // 行2：称号 | 死亡数 | 常用武器
+        iy += 22
+        g.drawString("称号: ${snapshot.title.ifBlank { "无" }}", col1, iy)
+        g.drawString("死亡数: ${snapshot.deaths}", col2, iy)
+        g.drawString("常用武器: ${topWeapon ?: "暂无数据"}", col3, iy)
+        // 行3：后缀 | 击杀玩家数 | 权限组
+        iy += 22
+        g.drawString("后缀: ${snapshot.suffix.ifBlank { "无" }}", col1, iy)
+        g.drawString("击杀玩家数: ${snapshot.kills}", col2, iy)
+        g.drawString("权限组: ${data.permGroup.ifBlank { "默认" }}", col3, iy)
+        // 行4：在线状态 | 世界
+        iy += 22
+        g.drawString("当前状态: " + (if (data.online) "在线" else "离线"), col1, iy)
+        if (data.worldName.isNotBlank()) g.drawString("所在世界: ${data.worldName}", col2, iy)
+
+        y += infoCardH + CARD_GAP
+
+        // ── ⑥ 近期击杀/死亡记录 ──
+        drawCard(g, MARGIN, y, W - MARGIN * 2, eventH)
+        g.color = INK; g.font = font(Font.BOLD, 14)
+        g.drawString("近期击杀 / 死亡记录", MARGIN + 16, y + 22)
+        if (events.isEmpty()) {
+            g.color = MUTED; g.font = font(Font.PLAIN, 13)
+            g.drawString("暂无战斗记录（安装本版本后随战斗自动累计）", MARGIN + 16, y + 44)
+        } else {
+            var ey = y + 44
             for (ev in events.take(5)) {
                 val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(ev.ts), ZoneId.of("Asia/Shanghai")).format(TIME_FMT)
                 if (ev.kind == "kill") {
-                    g.color = KILL_GREEN
-                    g.font = font(Font.BOLD, 13)
-                    g.drawString("⚔", MARGIN + 12, ey)
-                    drawSegments(g, agent.text.McTextParser.parse(ev.detail.ifBlank { "击杀" }, KILL_GREEN), MARGIN + 34, ey)
+                    g.color = KILL_GREEN; g.font = font(Font.BOLD, 13)
+                    g.drawString("⚔", MARGIN + 14, ey)
+                    drawSegments(g, McTextParser.parse(ev.detail.ifBlank { "击杀" }, KILL_GREEN), MARGIN + 34, ey)
                 } else {
-                    g.color = DEATH_RED
-                    g.font = font(Font.BOLD, 13)
-                    g.drawString("✟", MARGIN + 12, ey)
-                    drawSegments(g, agent.text.McTextParser.parse(ev.detail.ifBlank { "死亡" }, DEATH_RED), MARGIN + 34, ey)
+                    g.color = DEATH_RED; g.font = font(Font.BOLD, 13)
+                    g.drawString("✟", MARGIN + 14, ey)
+                    drawSegments(g, McTextParser.parse(ev.detail.ifBlank { "死亡" }, DEATH_RED), MARGIN + 34, ey)
                 }
-                g.color = MUTED
-                g.font = font(Font.PLAIN, 12)
-                g.drawString(time, W - MARGIN - 96, ey)
-                ey += 22
+                g.color = MUTED; g.font = font(Font.PLAIN, 12)
+                g.drawString(time, W - MARGIN - 60, ey)
+                ey += 20
             }
         }
 
-        // ── 底部：当月在线日历 ──
-        drawCalendar(g, evTop + 122, MARGIN, YearMonth.now(), snapshot.signedDays)
+        y += eventH + CARD_GAP
+
+        // ── ⑦ 近期聊天记录 ──
+        drawCard(g, MARGIN, y, W - MARGIN * 2, chatH)
+        g.color = INK; g.font = font(Font.BOLD, 14)
+        g.drawString("近期聊天记录", MARGIN + 16, y + 22)
+        if (chats.entries.isEmpty()) {
+            g.color = MUTED; g.font = font(Font.PLAIN, 13)
+            g.drawString("暂无公开聊天记录", MARGIN + 16, y + 44)
+        } else {
+            var cy = y + 44
+            for (entry in chats.entries.take(8)) {
+                val time = LocalDateTime.ofInstant(Instant.ofEpochMilli(entry.at), ZoneId.of("Asia/Shanghai")).format(TIME_FMT)
+                g.color = INK
+                val display = if (entry.display.isNotBlank()) entry.display else entry.name
+                drawSegments(g, McTextParser.parse("<$display> ${entry.message}", INK), MARGIN + 14, cy)
+                g.color = MUTED; g.font = font(Font.PLAIN, 11)
+                g.drawString(time, W - MARGIN - 60, cy)
+                cy += 20
+            }
+        }
+
+        // ── ⑧ 底部 powered by ──
+        g.font = font(Font.PLAIN, 11); g.color = MUTED
+        val foot = "powered by HuHoBot PenguinAgent"
+        g.drawString(foot, (W - g.fontMetrics.stringWidth(foot)) / 2, H - MARGIN + 4)
 
         g.dispose()
         val bytes = ByteArrayOutputStream()
         ImageIO.write(img, "png", bytes) ?: return null
         return bytes.toByteArray()
-    }
-
-    private fun gridX0(statX: Int): Int = statX + 18
-
-    /** 颜色段绘制：返回结束 x。 */
-    fun drawSegments(g: Graphics2D, segments: List<agent.text.TextSegment>, startX: Int, y: Int): Int {
-        var x = startX
-        for (seg in segments) {
-            g.color = seg.color
-            val old = g.font
-            if (seg.bold) g.font = old.deriveFont(Font.BOLD)
-            g.drawString(seg.text, x, y)
-            x += g.fontMetrics.stringWidth(seg.text)
-            g.font = old
-        }
-        return x
     }
 
     private fun drawCard(g: Graphics2D, x: Int, y: Int, w: Int, h: Int) {
@@ -264,21 +381,17 @@ object PlayerInfoCardRenderer {
         return out
     }
 
-    /** 当月在线日历（紧凑单行条）。 */
-    private fun drawCalendar(g: Graphics2D, top: Int, left: Int, month: YearMonth, signed: Set<java.time.LocalDate>) {
-        val card = RoundRectangle2D.Float(left.toFloat(), top.toFloat(), (W - MARGIN * 2).toFloat(), 52f, 16f, 16f)
-        g.paint = GradientPaint(left.toFloat(), top.toFloat(), Color(255, 255, 255, 18), left.toFloat(), (top + 52).toFloat(), Color(20, 60, 110, 22))
-        g.fill(card)
-        g.color = Color(90, 140, 200, 140)
-        g.draw(card)
-        g.color = Color(170, 220, 250)
-        g.font = font(Font.BOLD, 15)
-        g.drawString("${month.year}年${month.monthValue}月 在线日历（共 ${signed.count { YearMonth.from(it) == month }} 天）", left + 16, top + 22)
-        g.font = font(Font.PLAIN, 13)
-        g.color = Color(210, 225, 245)
-        val text = if (signed.any { YearMonth.from(it) == month })
-            signed.filter { YearMonth.from(it) == month }.sorted().joinToString("  ") { "${it.dayOfMonth}✓" }
-        else "本月暂无在线记录"
-        g.drawString(text.take(90), left + 16, top + 44)
+    /** 颜色段绘制：返回结束 x。 */
+    fun drawSegments(g: Graphics2D, segments: List<agent.text.TextSegment>, startX: Int, y: Int): Int {
+        var x = startX
+        for (seg in segments) {
+            g.color = seg.color
+            val old = g.font
+            if (seg.bold) g.font = old.deriveFont(Font.BOLD)
+            g.drawString(seg.text, x, y)
+            x += g.fontMetrics.stringWidth(seg.text)
+            g.font = old
+        }
+        return x
     }
 }

@@ -34,6 +34,11 @@ class ActivityStore(private val file: File) {
         val title:String,
         val suffix:String,
         val installAt:Long,
+        val health:Double = 20.0,
+        val maxHealth:Double = 20.0,
+        val permGroup:String = "",
+        val firstSeen:Long = 0,
+        val topWeapon:String? = null,
         val playtimeTotalSec:Long = 0,
         val playtimeTodaySec:Long = 0,
         val playtimeWeekSec:Long = 0,
@@ -61,6 +66,10 @@ class ActivityStore(private val file: File) {
                 st.execute("CREATE TABLE IF NOT EXISTS player_stats(uuid TEXT PRIMARY KEY, name TEXT DEFAULT '', kills INTEGER NOT NULL DEFAULT 0, deaths INTEGER NOT NULL DEFAULT 0, exp_level INTEGER NOT NULL DEFAULT 0, exp_progress REAL NOT NULL DEFAULT 0, title TEXT DEFAULT '', suffix TEXT DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)")
                 st.execute("CREATE TABLE IF NOT EXISTS activity_meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)")
                 st.execute("CREATE TABLE IF NOT EXISTS player_playtime(uuid TEXT NOT NULL, day TEXT NOT NULL, seconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uuid,day))")
+                for(col in listOf("ALTER TABLE player_stats ADD COLUMN health REAL NOT NULL DEFAULT 20",
+                    "ALTER TABLE player_stats ADD COLUMN max_health REAL NOT NULL DEFAULT 20",
+                    "ALTER TABLE player_stats ADD COLUMN perm_group TEXT NOT NULL DEFAULT ''",
+                    "ALTER TABLE player_stats ADD COLUMN first_seen INTEGER NOT NULL DEFAULT 0")){runCatching{st.execute(col)}}
                 st.execute("CREATE TABLE IF NOT EXISTS kill_events(id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT NOT NULL, ts INTEGER NOT NULL, kind TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')")
                 st.execute("CREATE INDEX IF NOT EXISTS idx_kill_events_uuid ON kill_events(uuid, id DESC)")
                 st.execute("INSERT OR IGNORE INTO activity_meta(k,v) VALUES('install_at', '"+System.currentTimeMillis()+"')")
@@ -117,6 +126,7 @@ class ActivityStore(private val file: File) {
             val days=LinkedHashSet<LocalDate>()
             c.prepareStatement("SELECT day FROM player_days WHERE uuid=?").use{st->st.setString(1,uuid);st.executeQuery().use{rs->while(rs.next()){val d=runCatching{LocalDate.parse(rs.getString(1))}.getOrNull();if(d!=null)days.add(d)}}}
             var kills=0;var deaths=0;var expLevel=0;var expProgress=0.0;var title="";var suffix=""
+            var health=20.0;var maxHealth=20.0;var permGroup="";var firstSeen=0L
             c.prepareStatement("SELECT kills,deaths,exp_level,exp_progress,title,suffix FROM player_stats WHERE uuid=?").use{st->st.setString(1,uuid);st.executeQuery().use{rs->
                 if(rs.next()){kills=rs.getInt(1);deaths=rs.getInt(2);expLevel=rs.getInt(3);expProgress=rs.getDouble(4);title=rs.getString(5)?:"";suffix=rs.getString(6)?: ""}
             }}
@@ -125,7 +135,8 @@ class ActivityStore(private val file: File) {
             val today=LocalDate.now()
             val pt=playtimeSnapshot(uuid)
             val events=recentEvents(uuid,6)
-            Snapshot(days,total,monthDays,CalendarGrid.streak(days,today),kills,deaths,expLevel,expProgress,title,suffix,installAt,pt.first,pt.second,pt.third,events)
+            val topWeapon=topWeapon(uuid)
+            Snapshot(days,total,monthDays,CalendarGrid.streak(days,today),kills,deaths,expLevel,expProgress,title,suffix,installAt,health,maxHealth,permGroup,firstSeen,topWeapon,pt.first,pt.second,pt.third,events)
         }}catch(_:Throwable){null}
     }
     /* ── 玩家信息卡片扩展：在线时长 / 击杀事件历史 / 名称反查 ── */
@@ -233,6 +244,36 @@ class ActivityStore(private val file: File) {
             }
             out
         }} catch(_:Throwable){ emptyList() }
+    }
+
+    /** 记录血量快照与权限组（玩家信息卡片数据源；首次进服时间在首次写入时固化）。 */
+    fun recordHealthAndGroup(uuid:String, health:Double, maxHealth:Double, permGroup:String){
+        async{c->
+            // first_seen：仅当字段为空（0）时写入
+            c.prepareStatement("UPDATE player_stats SET health=?,max_health=?,perm_group=? WHERE uuid=?").use{st->
+                st.setDouble(1,health);st.setDouble(2,maxHealth);st.setString(3,permGroup);st.setString(4,uuid);st.executeUpdate()}
+            c.prepareStatement("UPDATE player_stats SET first_seen=? WHERE uuid=? AND first_seen=0").use{st->
+                st.setLong(1,System.currentTimeMillis());st.setString(2,uuid);st.executeUpdate()}
+        }
+    }
+
+    /** 常用武器统计：从击杀事件解析出现频率最高的武器名。 */
+    fun topWeapon(uuid:String):String?{
+        val c=conn()?:return null
+        return try{lock.withLock{
+            c.prepareStatement("SELECT detail FROM kill_events WHERE uuid=? AND kind='kill' ORDER BY id DESC LIMIT 30").use{st->
+                st.setString(1,uuid);st.executeQuery().use{rs->
+                    val counts=linkedMapOf<String,Int>()
+                    while(rs.next()){
+                        val detail=rs.getString(1)?:""
+                        // detail 形如 "击杀了 X · ⚔ 武器名"
+                        val weapon=detail.substringAfter("⚔").trim()
+                        if(weapon.isNotEmpty())counts[weapon]=(counts[weapon]?:0)+1
+                    }
+                    counts.maxByOrNull{it.value}?.key
+                }
+            }
+        }}catch(_:Throwable){null}
     }
 
 }

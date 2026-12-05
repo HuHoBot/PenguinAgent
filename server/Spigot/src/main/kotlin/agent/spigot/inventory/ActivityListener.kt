@@ -36,6 +36,18 @@ class ActivityListener(private val store: ActivityStore) : Listener {
                 suffix = team?.suffix?.toString()?.replace('§', '&').orEmpty()
             )
             store.sessionBegin(player.uniqueId.toString())
+            runCatching {
+                // 血量上限：兼容 1.20.x(GENERIC_MAX_HEALTH) 与 1.21.2+(MAX_HEALTH) 枚举名
+                val maxHealth = runCatching {
+                    val key = org.bukkit.NamespacedKey.minecraft("max_health")
+                    val attr = org.bukkit.Registry.ATTRIBUTE.get(key)
+                    if (attr != null) player.getAttribute(attr)?.value ?: 20.0 else player.health
+                }.getOrDefault(player.health)
+                // 权限组：使用计分板队伍名（多数服务器将 LuckPerms 组同步到 team）
+                val permGroup = org.bukkit.Bukkit.getScoreboardManager()?.mainScoreboard
+                    ?.getEntryTeam(player.name)?.name.orEmpty()
+                store.recordHealthAndGroup(player.uniqueId.toString(), player.health, maxHealth, permGroup)
+            }
         }
     }
 

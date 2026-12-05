@@ -1327,6 +1327,8 @@ class HuHoBotSpigot : JavaPlugin(), HuHoBot {
                     } else runCatching { renderer.render(skin) }.getOrNull()
                 }.getOrNull(),
                 worldName = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName)?.world?.name.orEmpty() }.getOrDefault(""),
+                pingMs = runCatching { org.bukkit.Bukkit.getPlayerExact(playerName)?.ping ?: -1 }.getOrDefault(-1),
+                permGroup = runCatching { org.bukkit.Bukkit.getScoreboardManager()?.mainScoreboard?.getEntryTeam(playerName)?.name.orEmpty() }.getOrDefault(""),
                 fontFamily = runCatching { agent.spigot.manager.FontManager.chooseFont("") }.getOrNull(),
             ))
         }.getOrNull()
