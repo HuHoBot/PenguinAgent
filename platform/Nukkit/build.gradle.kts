@@ -9,6 +9,7 @@ java { toolchain { languageVersion.set(JavaLanguageVersion.of(17)) } }
 kotlin { jvmToolchain(17) }
 
 dependencies {
+    implementation("org.xerial:sqlite-jdbc:3.46.1.3")
     implementation(project(":common-Bot"))
     compileOnly(files("libs/powernukkitx.jar"))
     testImplementation(kotlin("test"))
